@@ -1035,6 +1035,7 @@ class ContentRepositoryTest {
 
     private fun repository(
         clock: () -> Long = System::currentTimeMillis,
+        playbackStrategy: () -> PlaybackStrategyPolicy? = { null },
         respond: (Request) -> String,
     ) =
         ContentRepository(
@@ -1058,7 +1059,7 @@ class ContentRepositoryTest {
                 .build(),
             clock,
             PlaybackDeviceSession { DeviceRegister.Registered("333", "444") },
-            playbackStrategy = { appSearchPolicy() },
+            playbackStrategy = playbackStrategy,
         )
 
     private fun rankPayload(page: Int = 1, totalPages: Int = 2) =
@@ -1261,7 +1262,7 @@ class ContentRepositoryTest {
     @Test
     fun comicSearchCarriesCursorAndKeepsTypesAndQueriesSeparate() {
         val requests = mutableListOf<Request>()
-        val repo = repository { request ->
+        val repo = repository(playbackStrategy = { appSearchPolicy() }) { request ->
             requests += request
             JSONObject()
                 .put("code", 0)
@@ -1293,7 +1294,7 @@ class ContentRepositoryTest {
         var now = 0L
         var requests = 0
         val repo =
-            repository(clock = { now }) {
+            repository(clock = { now }, playbackStrategy = { appSearchPolicy() }) {
                 requests++
                 JSONObject()
                     .put("code", 0)
@@ -1355,7 +1356,7 @@ class ContentRepositoryTest {
     @Test
     fun comicSearchRequestsAndSelectsOnlyComicTab() {
         var requests = 0
-        val repo = repository { request ->
+        val repo = repository(playbackStrategy = { appSearchPolicy() }) { request ->
             requests++
             assertNotNull(request.header("x-gorgon"))
             assertNotNull(request.header("x-medusa"))
@@ -1376,7 +1377,7 @@ class ContentRepositoryTest {
     @Test
     fun emptyComicSearchDoesNotFallBackToShortResults() {
         var requests = 0
-        val repo = repository {
+        val repo = repository(playbackStrategy = { appSearchPolicy() }) {
             requests++
             """{"code":0,"search_tabs":[{"tab_type":19,"data":[],"has_more":false}]}"""
         }
@@ -1387,7 +1388,7 @@ class ContentRepositoryTest {
     @Test
     fun missingComicTabDoesNotFallBackToShortResults() {
         var requests = 0
-        val repo = repository {
+        val repo = repository(playbackStrategy = { appSearchPolicy() }) {
             requests++
             """{"code":0,"search_tabs":[{"tab_type":11,"data":[]}]}"""
         }
@@ -1400,7 +1401,7 @@ class ContentRepositoryTest {
     @Test
     fun shortSearchKeepsWebsiteFallback() {
         val paths = mutableListOf<String>()
-        val repo = repository { request ->
+        val repo = repository(playbackStrategy = { appSearchPolicy() }) { request ->
             paths += request.url.encodedPath
             if (paths.size == 1) throw IOException("offline")
             """{"searchList":[{"series_id":"456","series_name":"测试短剧"}]}"""
