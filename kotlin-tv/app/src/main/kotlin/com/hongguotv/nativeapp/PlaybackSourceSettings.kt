@@ -10,6 +10,7 @@ import android.content.Context
 internal class PlaybackSourceSettings(
     context: Context,
     openHongguoAvailable: Boolean = true,
+    private val sdkHelperSettings: HongguoWebSdkSettings = HongguoWebSdkSettings(context),
 ) {
     data class Source(
         val id: String,
@@ -21,18 +22,29 @@ internal class PlaybackSourceSettings(
 
     private val prefs = context.applicationContext.getSharedPreferences("playback-source-settings", Context.MODE_PRIVATE)
 
-    val sources = listOf(
-        Source(
-            "openhongguo",
-            "openhongguo 社區 Android SDK",
-            "按紅果原始 seriesId 批次查詢；只接受同系列、集數完整連續且可播放的目錄，不做劇名模糊映射",
-            openHongguoAvailable,
-            openHongguoAvailable,
-        ),
-        Source("sdk", "SDK helper", "目前上游 helper 沒有 Android TV 執行檔；原生移植完成前不可用", false, false),
-        Source("app", "官方 App 播放來源", "使用目前原生 App 簽名播放模型與 TV 相容性處理；遠端策略包更新仍待移植", true, true),
-        Source("web", "官網公開 MP4", "官方公開完整 MP4 兜底；畫質可能較低", true, true),
-    )
+    /** Availability is derived from a saved self-hosted hongguo-web endpoint, not an APK binary. */
+    val sources: List<Source>
+        get() {
+            val helperConfigured = sdkHelperSettings.isConfigured
+            return listOf(
+                Source(
+                    "openhongguo",
+                    "openhongguo 社區 Android SDK",
+                    "按紅果原始 seriesId 批次查詢；只接受同系列、集數完整連續且可播放的目錄，不做劇名模糊映射",
+                    openHongguoAvailable,
+                    openHongguoAvailable,
+                ),
+                Source(
+                    "sdk",
+                    "hongguo-web 官方 SDK helper",
+                    "連接自託管 Docker 服務；服務端執行官方 Python SDK helper、CENC 解密與 MP4 Range，需先設定伺服器網址",
+                    helperConfigured,
+                    helperConfigured,
+                ),
+                Source("app", "官方 App 播放來源", "使用目前原生 App 簽名播放模型與 TV 相容性處理；遠端策略包更新仍待移植", true, true),
+                Source("web", "官網公開 MP4", "官方公開完整 MP4 兜底；畫質可能較低", true, true),
+            )
+        }
 
     @Synchronized
     fun order(): List<String> {
