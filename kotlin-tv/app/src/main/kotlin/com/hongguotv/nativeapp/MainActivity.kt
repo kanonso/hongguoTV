@@ -2646,7 +2646,7 @@ class MainActivity : Activity() {
                         }
                     }
                     setting("設定 hongguo-web SDK Helper") {
-                        showHongguoWebSdkSettings(content) { restoreTag ->
+                        showHongguoWebSdkSettings(currentFocus) { restoreTag ->
                             refreshSources(restoreTag)
                         }
                     }
@@ -2924,6 +2924,81 @@ class MainActivity : Activity() {
             fromPicker.requestFocus()
         }
         dialog.show()
+    }
+
+    private fun showHongguoWebSdkSettings(anchor: View?, onChanged: (String?) -> Unit) {
+        val current = runCatching { hongguoWebSdkSettings.endpoint() }.getOrNull()
+        val content = column().apply { setPadding(dp(20), dp(12), dp(20), dp(8)) }
+        content.addView(text(
+            "此選項連接你自行部署的 kid941005/hongguo-web 服務。請先在 NAS／PC／Docker 主機啟動服務，再填入電視可連線的網址。官方 Python SDK helper、設備註冊與 CENC 解密都在該主機執行；電視只接收解密後的 MP4 Range 串流。",
+            13f, muted,
+        ).apply { setPadding(0, 0, 0, dp(12)) })
+        content.addView(text("服務網址", 13f))
+        val baseUrl = EditText(this).apply {
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+            hint = "http://192.168.1.10:8787"
+            setText(current?.baseUrl.orEmpty())
+            textSize = 15f
+            isFocusable = true
+            isFocusableInTouchMode = true
+        }
+        content.addView(baseUrl, lp(-1, dp(48)).apply { bottomMargin = dp(10) })
+        content.addView(text("服務口令（TOKEN，可選）", 13f))
+        val token = EditText(this).apply {
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            hint = "留空代表保留已保存的口令"
+            textSize = 15f
+            isFocusable = true
+            isFocusableInTouchMode = true
+        }
+        content.addView(token, lp(-1, dp(48)))
+        content.addView(text(
+            "建議只在可信任的區域網路使用 HTTP；跨網際網路請使用 HTTPS 並設定 TOKEN。更換網址時不需要重新輸入口令。",
+            12f, muted,
+        ).apply { setPadding(0, dp(10), 0, 0) })
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("設定 hongguo-web SDK Helper")
+            .setView(content)
+            .setPositiveButton("保存", null)
+            .setNeutralButton("清除設定", null)
+            .setNegativeButton("取消", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val address = baseUrl.text.toString().trim()
+                val secret = token.text.toString()
+                try {
+                    hongguoWebSdkSettings.save(address, secret)
+                    playbackSourceSettings.setEnabled("sdk", true)
+                    dialog.dismiss()
+                    onChanged("source-toggle-sdk")
+                    Toast.makeText(this, "hongguo-web SDK helper 已設定並啟用", Toast.LENGTH_SHORT).show()
+                } catch (failure: Exception) {
+                    Toast.makeText(this, failure.message ?: "SDK helper 設定失敗", Toast.LENGTH_LONG).show()
+                }
+            }
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                runCatching { hongguoWebSdkSettings.clear() }
+                    .onSuccess {
+                        dialog.dismiss()
+                        onChanged(null)
+                        Toast.makeText(this, "已清除 hongguo-web SDK helper 設定", Toast.LENGTH_SHORT).show()
+                    }
+                    .onFailure {
+                        Toast.makeText(this, it.message ?: "清除設定失敗", Toast.LENGTH_LONG).show()
+                    }
+            }
+        }
+        dialog.setOnDismissListener { anchor?.post { anchor.requestFocus() } }
+        dialog.show()
+        dialog.window?.setBackgroundDrawable(TvVisual.panel(this, modal = true))
+        dialog.window?.setDimAmount(.6f)
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(TvStyle.text)
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(TvStyle.text)
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setTextColor(TvStyle.text)
+        baseUrl.requestFocus()
     }
 
     private fun mergeDownloadedSeries(seriesTasks: List<TvDownloadTask>) {
