@@ -39,6 +39,9 @@ class HongguoWebSdkHelperTest {
         assertEquals("h264", rows.last().codec)
         assertTrue(rows.last().url.contains("q=compat"))
         assertTrue(rows.all { it.authorization == "Bearer tv token&secret" })
+        assertTrue(rows.first().toString().contains("<redacted>"))
+        assertFalse(rows.first().toString().contains("tv token&secret"))
+        assertTrue(HongguoWebSdkEndpoint("http://192.168.1.10:8787", "tv token&secret").toString().contains("<redacted>"))
 
         val parsed = rows.first().url.toHttpUrlOrNull()!!
         assertEquals("/api/stream/123456789012345", parsed.encodedPath)
