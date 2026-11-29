@@ -17,6 +17,22 @@ class TvDownloadParallelismTest {
     }
 
     @Test
+    fun fallbackSeriesAndNativeCommunitySeriesNeverShareAGroup() {
+        val fallback = TvDownloadTask(
+            id = "fallback", seriesId = "123456", seriesTitle = "同名剧",
+            episodeId = "111", episodeNumber = 1, source = "openhongguo",
+            seriesKey = "123456", status = TvDownloadStatus.COMPLETED,
+        )
+        val native = fallback.copy(
+            id = "native", episodeId = "222", seriesKey = "openhongguo:123456",
+        )
+        val nextFallbackEpisode = fallback.copy(id = "fallback-2", episodeId = "112", episodeNumber = 2)
+
+        assertEquals(false, downloadGroupKey(fallback) == downloadGroupKey(native))
+        assertEquals(downloadGroupKey(fallback), downloadGroupKey(nextFallbackEpisode))
+    }
+
+    @Test
     fun configuredLimitDeterminesAvailableWorkers() {
         assertEquals(1, downloadWorkerSlots(1, 0))
         assertEquals(0, downloadWorkerSlots(1, 1))

@@ -2867,7 +2867,7 @@ class MainActivity : Activity() {
                 downloadManager.enqueueAll(
                     data.series.id, data.series.title, data.episodes,
                     source = data.episodeSource, episodeCount = total,
-                    maxQuality = library.maxQuality, startNumber = 1,
+                    maxQuality = library.maxQuality, startNumber = 1, seriesKey = data.series.libraryKey,
                 )
                 showDownloadManager(anchor)
             }
@@ -2884,7 +2884,7 @@ class MainActivity : Activity() {
                 downloadManager.enqueueAll(
                     data.series.id, data.series.title, data.episodes.subList(first - 1, last),
                     source = data.episodeSource, episodeCount = total,
-                    maxQuality = library.maxQuality, startNumber = first,
+                    maxQuality = library.maxQuality, startNumber = first, seriesKey = data.series.libraryKey,
                 )
                 dialog.dismiss()
                 showDownloadManager(anchor)
@@ -3089,7 +3089,7 @@ class MainActivity : Activity() {
                         isAllCaps = false
                         textSize = 12f
                         minHeight = dp(40)
-                        tag = "download-action:merge:${sample.seriesId}"
+                        tag = "download-action:merge:${sample.source}:${sample.seriesKey.ifBlank { sample.seriesId }}"
                         focusStyle(this)
                         setOnClickListener { mergeDownloadedSeries(ordered) }
                     }

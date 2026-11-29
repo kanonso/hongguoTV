@@ -43,11 +43,12 @@ internal data class TvDownloadTask(
     val filePath: String = "",
     val error: String = "",
     val fingerprint: String = "",
+    val seriesKey: String = "",
 ) {
     val progress: Int get() = if (total <= 0) 0 else ((bytes * 100L) / total).toInt().coerceIn(0, 100)
 }
 
-internal fun downloadGroupKey(task: TvDownloadTask): Pair<String, String> = task.source to task.seriesId
+internal fun downloadGroupKey(task: TvDownloadTask): Pair<String, String> = task.source to task.seriesKey.ifBlank { task.seriesId }
 
 /**
  * Android TV download queue. Downloads use the same verified, decoder-compatible, decrypted
@@ -120,6 +121,7 @@ internal class TvDownloadManager(
     fun enqueue(
         seriesId: String, seriesTitle: String, episodeId: String, episodeNumber: Int,
         source: String = "", episodeCount: Int = 0, maxQuality: Int = 1080,
+        seriesKey: String = if (source == "openhongguo") "openhongguo:$seriesId" else seriesId,
     ): String {
         require(seriesId.matches(Regex("[0-9]{1,30}")) && episodeId.matches(Regex("[0-9]{1,30}")))
         require(episodeNumber in 1..10000)
@@ -131,6 +133,7 @@ internal class TvDownloadManager(
                 id, seriesId, seriesTitle, episodeId, episodeNumber,
                 episodeCount = episodeCount, maxQuality = maxQuality.coerceAtLeast(1),
                 source = source, status = TvDownloadStatus.PENDING, filePath = target.absolutePath,
+                seriesKey = seriesKey,
             )
             persistLocked()
         }
@@ -143,6 +146,7 @@ internal class TvDownloadManager(
         seriesId: String, seriesTitle: String, episodeIds: List<String>,
         source: String = "", episodeCount: Int = episodeIds.size, maxQuality: Int = 1080,
         startNumber: Int = 1,
+        seriesKey: String = if (source == "openhongguo") "openhongguo:$seriesId" else seriesId,
     ) {
         require(seriesId.matches(Regex("[0-9]{1,30}")))
         val items = episodeIds.take(500)
@@ -159,6 +163,7 @@ internal class TvDownloadManager(
                     id, seriesId, seriesTitle, episodeId, number,
                     episodeCount = episodeCount, maxQuality = maxQuality.coerceAtLeast(1),
                     source = source, status = TvDownloadStatus.PENDING, filePath = target.absolutePath,
+                    seriesKey = seriesKey,
                 )
             }
             persistLocked()
@@ -590,7 +595,7 @@ internal class TvDownloadManager(
         put("id", task.id); put("seriesId", task.seriesId); put("seriesTitle", task.seriesTitle)
         put("episodeId", task.episodeId); put("episodeNumber", task.episodeNumber)
         put("episodeCount", task.episodeCount); put("maxQuality", task.maxQuality)
-        put("source", task.source); put("status", task.status.name); put("bytes", task.bytes); put("total", task.total)
+        put("source", task.source); put("seriesKey", task.seriesKey); put("status", task.status.name); put("bytes", task.bytes); put("total", task.total)
         put("filePath", task.filePath); put("error", task.error); put("fingerprint", task.fingerprint)
         put("mediaFormat", task.mediaFormat); put("mediaUri", task.mediaUri)
     }
@@ -603,6 +608,9 @@ internal class TvDownloadManager(
             episodeCount = row.optInt("episodeCount", 0),
             maxQuality = row.optInt("maxQuality", 1080).coerceAtLeast(1),
             source = row.optString("source"),
+            seriesKey = row.optString("seriesKey").ifBlank {
+                if (row.optString("source") == "openhongguo") "openhongguo:${row.optString("seriesId")}" else row.optString("seriesId")
+            },
             status = TvDownloadStatus.valueOf(row.optString("status", "PAUSED")),
             bytes = row.optLong("bytes"), total = row.optLong("total"),
             filePath = row.optString("filePath"), error = row.optString("error"),
