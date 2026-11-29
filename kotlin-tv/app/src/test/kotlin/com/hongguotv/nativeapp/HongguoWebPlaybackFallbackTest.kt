@@ -27,6 +27,7 @@ class HongguoWebPlaybackFallbackTest {
             .putInt(8).put("ftyp".toByteArray())
             .putInt(8).put("moov".toByteArray())
             .array()
+        server.enqueue(MockResponse().setResponseCode(415).setBody("VVC tier is not browser compatible"))
         server.enqueue(
             MockResponse()
                 .setResponseCode(206)
@@ -60,6 +61,16 @@ class HongguoWebPlaybackFallbackTest {
                                 source = "sdk",
                                 authorization = "Bearer fixture-token",
                             ),
+                            Rendition(
+                                quality = 540,
+                                codec = "unknown",
+                                width = null,
+                                height = null,
+                                url = server.url("/api/stream/123456789?q=540p").toString(),
+                                key = null,
+                                source = "sdk",
+                                authorization = "Bearer fixture-token",
+                            ),
                         ),
                     )
                 },
@@ -68,9 +79,12 @@ class HongguoWebPlaybackFallbackTest {
             try {
                 assertEquals("sdk", opened.video.info.source)
                 assertEquals(16L, opened.video.total)
+                val rejectedTier = server.takeRequest()
+                assertEquals("720p", rejectedTier.requestUrl!!.queryParameter("q"))
+                assertEquals("Bearer fixture-token", rejectedTier.getHeader("Authorization"))
                 val request = server.takeRequest()
                 assertEquals("/api/stream/123456789", request.requestUrl!!.encodedPath)
-                assertEquals("720p", request.requestUrl!!.queryParameter("q"))
+                assertEquals("540p", request.requestUrl!!.queryParameter("q"))
                 assertNull(request.requestUrl!!.queryParameter("at"))
                 assertEquals("Bearer fixture-token", request.getHeader("Authorization"))
             } finally {
