@@ -103,6 +103,8 @@ internal object TvSeasonMergeState {
 internal class TvSeasonMergeService : Service() {
     companion object {
         const val ACTION_CANCEL = "com.hongguotv.nativeapp.action.CANCEL_SEASON_MERGE"
+        private const val NOTIFICATION_ID = 0x48474D47
+        private const val CHANNEL_ID = "tv-season-merge"
         private const val EXTRA_TITLE = "merge_title"
         private const val EXTRA_PATHS = "merge_paths"
         private const val EXTRA_DESTINATION = "merge_destination"
@@ -401,8 +403,4 @@ internal class TvSeasonMergeService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private companion object {
-        const val NOTIFICATION_ID = 0x48474D47
-        const val CHANNEL_ID = "tv-season-merge"
-    }
 }
