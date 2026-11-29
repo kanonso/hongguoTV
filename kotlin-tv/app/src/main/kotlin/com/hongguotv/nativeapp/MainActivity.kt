@@ -3361,25 +3361,30 @@ class MainActivity : Activity() {
                     }
                     "hongguo" -> {
                         val expectedCount = OpenHongguoDirectoryPolicy.expectedCountFromBadge(series.badge)
-                            ?: throw java.io.IOException("红果卡片没有可验证的总集数，不能安全切换分集来源")
-                        var communityFailure: Exception? = null
-                        val communityDirectory = try {
-                            openHongguoAdapter.listCompleteEpisodeDirectoryBySeriesId(series.id, expectedCount)
-                        } catch (failure: Exception) {
-                            if (failure is InterruptedException || Thread.currentThread().isInterrupted) throw failure
-                            communityFailure = failure
-                            null
-                        }
-                        if (communityDirectory != null) {
-                            Detail(series, communityDirectory.map { it.second }, episodeSource = "openhongguo")
+                        if (expectedCount == null) {
+                            // 列表卡片偶尔缺少集数徽标；先让官网页面给出可验证总数，
+                            // 不以 OpenHongguo 未校验的目录替代红果官方分集。
+                            repository.detail(series.id)
                         } else {
-                            val officialEpisodes = try {
-                                repository.completeEpisodeDirectory(series.id, expectedCount)
-                            } catch (officialFailure: Exception) {
-                                communityFailure?.let(officialFailure::addSuppressed)
-                                throw officialFailure
+                            var communityFailure: Exception? = null
+                            val communityDirectory = try {
+                                openHongguoAdapter.listCompleteEpisodeDirectoryBySeriesId(series.id, expectedCount)
+                            } catch (failure: Exception) {
+                                if (failure is InterruptedException || Thread.currentThread().isInterrupted) throw failure
+                                communityFailure = failure
+                                null
                             }
-                            Detail(series, officialEpisodes, episodeSource = "hongguo")
+                            if (communityDirectory != null) {
+                                Detail(series, communityDirectory.map { it.second }, episodeSource = "openhongguo")
+                            } else {
+                                val officialEpisodes = try {
+                                    repository.completeEpisodeDirectory(series.id, expectedCount)
+                                } catch (officialFailure: Exception) {
+                                    communityFailure?.let(officialFailure::addSuppressed)
+                                    throw officialFailure
+                                }
+                                Detail(series, officialEpisodes, episodeSource = "hongguo")
+                            }
                         }
                     }
                     else -> repository.detail(series.id)
