@@ -6,7 +6,6 @@ import android.os.Build
 import android.util.Base64
 import com.hongguotv.core.Rendition
 import com.hongguotv.core.StreamLadder
-import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.IOException
 import java.security.KeyStore
@@ -117,7 +116,8 @@ internal class HongguoWebSdkSettings(context: Context) {
         val cipher = Cipher.getInstance("RSA/ECB/PKCS1Padding")
         if (wrapped != null) {
             cipher.init(Cipher.DECRYPT_MODE, store.getKey(rsaAlias, null))
-            return javax.crypto.spec.SecretKeySpec(Base64.decode(wrapped, Base64.NO_WRAP).let(cipher::doFinal), "AES")
+            val unwrapped = cipher.doFinal(Base64.decode(wrapped, Base64.NO_WRAP))
+            return javax.crypto.spec.SecretKeySpec(unwrapped, "AES")
         }
         val value = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
         cipher.init(Cipher.ENCRYPT_MODE, store.getCertificate(rsaAlias).publicKey)
@@ -155,7 +155,7 @@ internal fun buildHongguoWebSdkLadder(
         ?: throw IOException("SDK helper 網址無效")
     val base = normalized.toHttpUrlOrNull() ?: throw IOException("SDK helper 網址無效")
     val cap = maxQuality.coerceIn(360, 1080)
-    val qualities = listOf(1080, 720, 540, 480).filter { it <= cap }
+    val qualities = listOf(1080, 720, 540, 480, 360).filter { it <= cap }
 
     fun streamUrl(quality: String): String {
         val builder = base.newBuilder()
