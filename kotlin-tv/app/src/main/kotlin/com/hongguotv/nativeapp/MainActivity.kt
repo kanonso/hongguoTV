@@ -5969,7 +5969,10 @@ class MainActivity : Activity() {
         }
     }
 
+    @android.annotation.SuppressLint("WrongConstant")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        // ACTION_OPEN_DOCUMENT_TREE is launched with read+write+persistent grants.
+        // Keep only those two URI grant bits before persisting the permission.
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != DOWNLOAD_DIRECTORY_REQUEST_CODE || resultCode != RESULT_OK) return
         val uri = data?.data ?: return
