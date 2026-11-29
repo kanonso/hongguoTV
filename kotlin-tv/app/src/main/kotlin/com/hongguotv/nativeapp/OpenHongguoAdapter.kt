@@ -10,6 +10,7 @@ import dev.openhongguo.ClientOptions
 import dev.openhongguo.DiscoverOptions
 import dev.openhongguo.SeriesSummary as OpenHongguoSeriesSummary
 import dev.openhongguo.OpenhongguoClient
+import SeriesDetail
 import dev.openhongguo.SearchOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -130,115 +131,100 @@ internal class OpenHongguoAdapter(context: Context) {
             source = "openhongguo",
         )
     }
-    /** Fetch every playable episode in order. Cursor changes are checked to avoid a server loop. */
+    private fun fetchSeriesBatchDetail(seriesId: String): dev.openhongguo.SeriesDetail {
+        val details = try {
+            runBlocking(Dispatchers.IO) { client.getSeriesBatch(listOf(seriesId)) }
+        } catch (failure: Exception) {
+            throw IOException("openhongguo 按红果剧集 ID 读取完整目录失败", failure)
+        }
+        return details.singleOrNull()
+            ?: throw IOException("openhongguo 未返回与红果剧集 ID 对应的详情")
+    }
+
+    /**
+     * Validate the batch detail returned for the exact upstream series ID.
+     * Do not title-search across the community catalogue: same-title and multi-season
+     * results are ambiguous, and large search result sets can exceed safe paging bounds.
+     */
+    private fun verifyCompleteSeriesDirectory(
+        detail: dev.openhongguo.SeriesDetail,
+        requestedSeriesId: String,
+        expectedEpisodeCount: Int,
+    ): List<Pair<Int, String>> {
+        val series = detail.series
+            ?: throw IOException("openhongguo 没有返回剧集详情")
+        if (series.id != requestedSeriesId) {
+            throw IOException("openhongguo 返回了不同剧集的目录，已拒绝映射")
+        }
+        if (series.episodeCount > 0 && series.episodeCount != expectedEpisodeCount) {
+            throw IOException("openhongguo 总集数与红果原剧集不一致，已拒绝映射")
+        }
+        val rows = detail.episodes
+        if (rows.any { it.seriesId != requestedSeriesId }) {
+            throw IOException("openhongguo 分集所属剧集不一致，已拒绝映射")
+        }
+        // This TV detail model does not yet carry per-episode lock state. Fail closed rather than
+        // silently dropping locked rows and renumbering the remaining episodes.
+        if (rows.any { !it.playable }) {
+            throw IOException("openhongguo 目录含不可播放分集；当前不能安全地显示为连续可播放目录")
+        }
+        val directory = rows.map { it.number to it.id }
+        if (!OpenHongguoDirectoryPolicy.isCompleteDirectory(expectedEpisodeCount, directory)) {
+            throw IOException("openhongguo 分集编号不连续、数量不符或 ID 重复，已拒绝映射")
+        }
+        return directory
+    }
+
+    /** Load the full directory by exact upstream series ID; no title-search mapping. */
     fun listPlayableEpisodes(seriesId: String): List<Pair<Int, String>> {
         require(seriesId.matches(Regex("[0-9]{6,30}")))
         requireRuntime()
-        val result = mutableListOf<Pair<Int, String>>()
-        var cursor: String? = null
-        val seenCursors = mutableSetOf<String>()
-        for (pageIndex in 0 until 50) {
-            val page = try {
-                runBlocking(Dispatchers.IO) {
-                    client.listEpisodes(seriesId, dev.openhongguo.EpisodeOptions(cursor = cursor, pageSize = 100))
-                }
-            } catch (failure: Exception) {
-                throw IOException("openhongguo 分集列表暂不可用", failure)
-            }
-            page.items.forEach { episode ->
-                if (episode.playable && episode.number in 1..10000 && episode.id.matches(Regex("[0-9]{1,30}")))
-                    result += episode.number to episode.id
-            }
-            if (!page.hasMore) return result.distinctBy { it.first }.sortedBy { it.first }
-            if (page.cursor.isBlank() || !seenCursors.add(page.cursor))
-                throw IOException("openhongguo 分集分页游标异常，无法确认目录完整")
-            cursor = page.cursor
-        }
-        throw IOException("openhongguo 分集目录超过最大分页限制，无法确认目录完整")
+        val detail = fetchSeriesBatchDetail(seriesId)
+        val expectedCount = detail.series?.episodeCount?.takeIf { it in 1..10000 }
+            ?: throw IOException("openhongguo 未提供可验证的总集数")
+        return verifyCompleteSeriesDirectory(detail, seriesId, expectedCount)
     }
 
-    fun listEpisodeIds(seriesId: String): List<String> =
-        listPlayableEpisodes(seriesId).map { it.second }
-
     /**
-     * Find exactly one normalized full-title match, then verify its complete playable directory
-     * against the count published by the original Hongguo card. This fails closed for season
-     * collisions, missing pages, unplayable gaps and truncated SDK data.
+     * Resolve the Redguo series ID directly through getSeriesBatch([seriesId]).
+     * The original Hongguo card ID is the join key; title matching is deliberately not used.
      */
-    fun listCompleteEpisodeDirectoryBySeriesTitle(
-        seriesTitle: String,
+    fun listCompleteEpisodeDirectoryBySeriesId(
+        seriesId: String,
         expectedEpisodeCount: Int,
     ): List<Pair<Int, String>> {
-        require(seriesTitle.isNotBlank() && seriesTitle.length <= 200)
+        require(seriesId.matches(Regex("[0-9]{6,30}")))
         require(expectedEpisodeCount in 1..10000)
         requireRuntime()
-        val target = OpenHongguoDirectoryPolicy.normalizeTitle(seriesTitle)
-        if (target.isBlank()) throw IOException("无法识别剧名，跳过 openhongguo 来源")
-        val cacheKey = target to expectedEpisodeCount
+        val cacheKey = seriesId to expectedEpisodeCount
         synchronized(directoryCacheLock) {
             val cached = completeDirectoryCache[cacheKey]
             if (cached != null && System.nanoTime() < cached.expiresAtNanos) return cached.episodes
             if (cached != null) completeDirectoryCache.remove(cacheKey)
         }
 
-        val candidates = linkedMapOf<String, OpenHongguoSeriesSummary>()
-        var cursor: String? = null
-        val seenCursors = mutableSetOf<String>()
-        var searchComplete = false
-        // Search a wider but bounded window so popular same-name titles do not fail at 250 rows.
-        for (pageIndex in 0 until 20) {
-            val page = try {
-                runBlocking(Dispatchers.IO) {
-                    client.search(seriesTitle, SearchOptions(cursor = cursor, pageSize = 50))
-                }
-            } catch (failure: Exception) {
-                throw IOException("openhongguo 系列映射搜索暂不可用", failure)
-            }
-            page.items.forEach { row ->
-                if (row.id.matches(Regex("[0-9]{6,30}")) &&
-                    OpenHongguoDirectoryPolicy.normalizeTitle(row.title) == target &&
-                    OpenHongguoDirectoryPolicy.episodeCountMatches(row.episodeCount, expectedEpisodeCount)
-                ) candidates[row.id] = row
-            }
-            if (!page.hasMore) {
-                searchComplete = true
-                break
-            }
-            if (page.cursor.isBlank() || !seenCursors.add(page.cursor))
-                throw IOException("openhongguo 系列映射分页游标异常，无法确认同名结果唯一")
-            cursor = page.cursor
-        }
-        if (!searchComplete)
-            throw IOException("openhongguo 同名系列结果超过 1000 条安全查询范围，无法确认映射唯一")
-        if (candidates.size != 1) {
-            throw IOException(
-                if (candidates.isEmpty()) "openhongguo 没有找到完全同名剧集，安全跳过该来源"
-                else "openhongguo 找到多个完全同名剧集，无法确认季别，安全跳过该来源",
-            )
-        }
-
-        val candidate = candidates.values.single()
-        if (candidate.episodeCount > 0 && candidate.episodeCount != expectedEpisodeCount)
-            throw IOException("openhongguo 总集数与红果目录不一致，安全跳过该来源")
-        val episodes = listPlayableEpisodes(candidate.id)
-        if (!OpenHongguoDirectoryPolicy.isCompleteDirectory(expectedEpisodeCount, episodes))
-            throw IOException("openhongguo 分集未形成完整连续目录，安全跳过该来源")
-        val verified = episodes.toList()
+        val detail = fetchSeriesBatchDetail(seriesId)
+        val verified = verifyCompleteSeriesDirectory(detail, seriesId, expectedEpisodeCount).toList()
         synchronized(directoryCacheLock) {
-            while (completeDirectoryCache.size >= 100) completeDirectoryCache.remove(completeDirectoryCache.keys.first())
-            completeDirectoryCache[cacheKey] = CachedDirectory(System.nanoTime() + directoryCacheTtlNanos, verified)
+            while (completeDirectoryCache.size >= 100) {
+                completeDirectoryCache.remove(completeDirectoryCache.keys.first())
+            }
+            completeDirectoryCache[cacheKey] = CachedDirectory(
+                System.nanoTime() + directoryCacheTtlNanos,
+                verified,
+            )
         }
         return verified
     }
 
-    /** Resolve one episode only after the cross-provider directory has passed all checks. */
-    fun resolvePlaybackBySeriesTitle(
-        seriesTitle: String,
+    /** Resolve one episode only after the exact-ID directory has passed all checks. */
+    fun resolvePlaybackBySeriesId(
+        seriesId: String,
         episodeNumber: Int,
         expectedEpisodeCount: Int,
     ): StreamLadder {
         require(episodeNumber in 1..expectedEpisodeCount)
-        val directory = listCompleteEpisodeDirectoryBySeriesTitle(seriesTitle, expectedEpisodeCount)
+        val directory = listCompleteEpisodeDirectoryBySeriesId(seriesId, expectedEpisodeCount)
         val episodeId = directory.getOrNull(episodeNumber - 1)
             ?.takeIf { it.first == episodeNumber }
             ?.second
