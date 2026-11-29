@@ -1392,7 +1392,9 @@ class ContentRepositoryTest {
             """{"code":0,"search_tabs":[{"tab_type":11,"data":[]}]}"""
         }
         assertThrows(IOException::class.java) { repo.search("修仙", 1, ContentType.COMIC) }
-        assertEquals(1, requests)
+        // App returned the wrong tab; the public fallback is queried but its short-drama rows
+        // are rejected because this request is explicitly for motion comics.
+        assertEquals(2, requests)
     }
 
     @Test
