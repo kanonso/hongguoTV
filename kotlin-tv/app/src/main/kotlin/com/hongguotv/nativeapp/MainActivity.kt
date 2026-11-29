@@ -40,7 +40,15 @@ class MainActivity : Activity() {
     private val muted get() = TvStyle.muted
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newFixedThreadPool(3)
-    private val repository = ContentRepository(playbackSession = PlaybackDeviceSession.shared)
+    private val openHongguoResolver by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        OpenHongguoPlaybackResolver(applicationContext)
+    }
+    private val repository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        ContentRepository(
+            playbackSession = PlaybackDeviceSession.shared,
+            playbackResolver = openHongguoResolver,
+        )
+    }
     private val phoneCatalog by lazy {
         PhoneControlCatalog(library, cloudAccount) { series, progress ->
             // Save while the old detail still identifies the playing episode.
@@ -1143,6 +1151,7 @@ class MainActivity : Activity() {
                         account = cloudAccount.recommendationCredentials(),
                         startupCache = cloudAccount.recommendationStartupCache(),
                         recentSources = recentPlaybackSources,
+                        playbackResolver = openHongguoResolver,
                     ),
                     Media3TrialPlayback(this, library.playbackSpeed, library.frameMode) { library.videoDecoderMode },
                     autoPreview = library.homeAutoplay,
