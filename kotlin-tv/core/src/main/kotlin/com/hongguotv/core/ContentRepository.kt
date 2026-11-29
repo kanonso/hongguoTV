@@ -319,10 +319,13 @@ constructor(
         route.applyHeaders(requestHeaders)
         val builder = when (route.auth) {
             "v5" -> {
+                val signingProfile = profile + route.values
+                    .filterKeys { it in profile.keys }
+                    .mapValues { it.value.toString() }
                 val signed = MobilePlayback.signer.signWithField21(
                     "$url?$query",
                     body ?: ByteArray(0),
-                    identity.values,
+                    signingProfile,
                     route.field21,
                 )
                 Request.Builder().url(signed.url)
