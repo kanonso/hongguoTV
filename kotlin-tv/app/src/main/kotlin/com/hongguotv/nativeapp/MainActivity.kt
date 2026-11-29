@@ -3555,7 +3555,7 @@ class MainActivity : Activity() {
             addButton(actions, "评论 · 第 ${episodeIndex+1} 集") { social.showComments(detailComments) }
         val secondary = row().apply { setPadding(0, dp(8), 0, 0) }
         info.addView(secondary)
-        addButton(secondary, "下载选集") { showDownloadRangeDialog(data, play) }
+        val downloadButton = addButton(secondary, "下载选集") { showDownloadRangeDialog(data, play) }
         accountFavoriteButton =
             addButton(secondary, detailFavoriteLabel(data.series)) {
                 if (data.series.source == "hongguo" && cloudAccount.signedIn) {
@@ -3611,34 +3611,20 @@ class MainActivity : Activity() {
         val episodes = selector.episodes
         val primary = listOf(play, detailComments)
         play.setTextColor(accent)
-        val secondaryActions = listOf(accountFavoriteButton!!, synopsisButton)
+        val secondaryActions = listOf(downloadButton, accountFavoriteButton!!, synopsisButton)
         secondaryActions.forEach {
             it.textSize = 13f
             it.setTextColor(muted)
         }
-        producerButton.nextFocusDownId = play.id
-        primary.forEachIndexed { i, v ->
-            v.nextFocusUpId = producerButton.id
-            v.nextFocusLeftId = primary.getOrNull(i - 1)?.id ?: v.id
-            v.nextFocusRightId = primary.getOrNull(i + 1)?.id ?: v.id
-            v.nextFocusDownId = secondaryActions[minOf(i, secondaryActions.lastIndex)].id
-        }
-        secondaryActions.forEachIndexed { i, v ->
-            v.nextFocusUpId = primary[minOf(i, primary.lastIndex)].id
-            v.nextFocusLeftId = secondaryActions.getOrNull(i - 1)?.id ?: v.id
-            v.nextFocusRightId = secondaryActions.getOrNull(i + 1)?.id ?: v.id
-            v.nextFocusDownId = groupButtons[group].id
-        }
-        groupButtons.forEachIndexed { index, item ->
-            item.nextFocusLeftId = groupButtons.getOrNull(index - 1)?.id ?: item.id
-            item.nextFocusRightId = groupButtons.getOrNull(index + 1)?.id ?: jump.id
-            item.nextFocusUpId = secondaryActions.first().id
-            item.nextFocusDownId = episodes.firstOrNull()?.id ?: item.id
-        }
-        jump.nextFocusLeftId = groupButtons.last().id
-        jump.nextFocusUpId = secondaryActions.last().id
-        jump.nextFocusDownId = episodes.firstOrNull()?.id ?: jump.id
-        episodes.take(10).forEach { it.nextFocusUpId = groupButtons[group].id }
+        DetailActionFocus.wire(
+            producer = producerButton,
+            primary = primary,
+            secondary = secondaryActions,
+            groups = groupButtons,
+            jump = jump,
+            episodes = episodes,
+            selectedGroup = group,
+        )
         lateinit var section: RelatedWorksView
         fun loadRelated(force: Boolean = false) {
             section.loading()
