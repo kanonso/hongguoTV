@@ -158,13 +158,13 @@ internal fun buildHongguoWebSdkLadder(
     val qualities = listOf(1080, 720, 540, 480, 360).filter { it <= cap }
 
     fun streamUrl(quality: String): String {
-        val builder = base.newBuilder()
+        return base.newBuilder()
             .addPathSegment("api")
             .addPathSegment("stream")
             .addPathSegment(episodeId)
             .addQueryParameter("q", quality)
-        if (token.isNotBlank()) builder.addQueryParameter("at", token)
-        return builder.build().toString()
+            .build()
+            .toString()
     }
 
     val rows = qualities.map { quality ->
@@ -176,6 +176,7 @@ internal fun buildHongguoWebSdkLadder(
             url = streamUrl("${quality}p"),
             key = null,
             source = "sdk",
+            authorization = token.takeIf { it.isNotBlank() }?.let { "Bearer $it" },
         )
     }.toMutableList()
     // compat is the server's explicit H.264 360p fallback; it is kept last for older TV decoders.
