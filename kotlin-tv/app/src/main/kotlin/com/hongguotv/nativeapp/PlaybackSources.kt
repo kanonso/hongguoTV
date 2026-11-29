@@ -10,6 +10,7 @@ import com.hongguotv.core.PlaybackDiagnosticException
 import com.hongguotv.core.PlaybackSourceException
 import com.hongguotv.core.PreparedSlot
 import com.hongguotv.core.RemoteVideo
+import com.hongguotv.core.RemoteVideoRangeException
 import com.hongguotv.core.Rendition
 import com.hongguotv.core.RequestScope
 import com.hongguotv.core.StreamLadder
