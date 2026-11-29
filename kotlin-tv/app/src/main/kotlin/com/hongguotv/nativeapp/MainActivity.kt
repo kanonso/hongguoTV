@@ -3361,19 +3361,25 @@ class MainActivity : Activity() {
                     }
                     "hongguo" -> {
                         val expectedCount = OpenHongguoDirectoryPolicy.expectedCountFromBadge(series.badge)
-                            ?: throw IOException("红果卡片没有可验证的总集数，不能安全切换分集来源")
-                        val community = runCatching {
+                            ?: throw java.io.IOException("红果卡片没有可验证的总集数，不能安全切换分集来源")
+                        var communityFailure: Exception? = null
+                        val communityDirectory = try {
                             openHongguoAdapter.listCompleteEpisodeDirectoryBySeriesId(series.id, expectedCount)
+                        } catch (failure: Exception) {
+                            if (failure is InterruptedException || Thread.currentThread().isInterrupted) throw failure
+                            communityFailure = failure
+                            null
                         }
-                        if (community.isSuccess) {
-                            Detail(series, community.getOrThrow().map { it.second }, episodeSource = "openhongguo")
+                        if (communityDirectory != null) {
+                            Detail(series, communityDirectory.map { it.second }, episodeSource = "openhongguo")
                         } else {
-                            try {
-                                repository.detail(series.id)
+                            val officialEpisodes = try {
+                                repository.completeEpisodeDirectory(series.id, expectedCount)
                             } catch (officialFailure: Exception) {
-                                officialFailure.addSuppressed(community.exceptionOrNull() ?: IOException("OpenHongguo 目录备援失败"))
+                                communityFailure?.let(officialFailure::addSuppressed)
                                 throw officialFailure
                             }
+                            Detail(series, officialEpisodes, episodeSource = "hongguo")
                         }
                     }
                     else -> repository.detail(series.id)
