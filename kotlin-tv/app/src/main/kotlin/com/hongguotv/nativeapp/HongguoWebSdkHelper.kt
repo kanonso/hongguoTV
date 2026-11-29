@@ -188,6 +188,7 @@ internal fun buildHongguoWebSdkLadder(
         url = streamUrl("compat"),
         key = null,
         source = "sdk",
+        authorization = token.takeIf { it.isNotBlank() }?.let { "Bearer $it" },
     )
     return StreamLadder(rows)
 }
