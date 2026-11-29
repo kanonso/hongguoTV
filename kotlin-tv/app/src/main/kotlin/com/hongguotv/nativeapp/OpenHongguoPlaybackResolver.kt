@@ -73,16 +73,16 @@ internal class OpenHongguoPlaybackResolver(context: Context) : PlaybackResolver 
 
 /** Pure mapping function so SDK field-to-player compatibility can be unit tested. */
 internal fun PlaybackResult.toProgressiveStreamLadder(): StreamLadder {
-    val playback = playback
-    val contentKey = contentKey?.key?.let(::decodeContentKey)
+    val model = this.playback
+    val keyBytes = this.contentKey?.key?.let(::decodeContentKey)
 
-    val needsKey = playback.protected || playback.streams.any { it.protected }
-    if (needsKey && contentKey == null) {
+    val needsKey = model.protected || model.streams.any { it.protected }
+    if (needsKey && keyBytes == null) {
         val code = contentKeyError?.code?.name ?: ErrorCode.UNKNOWN.name
         throw IOException("此集為加密播放模型，但 SDK 未提供可用內容金鑰（$code）")
     }
 
-    val renditions = playback.streams.mapNotNull { stream ->
+    val renditions = model.streams.mapNotNull { stream ->
         // The current RemoteVideo DataSource is a byte-range progressive MP4 reader. HLS and DASH
         // require their respective Media3 sources and must not be mistaken for a single MP4 file.
         if (stream.hls || stream.dash) return@mapNotNull null
@@ -99,7 +99,7 @@ internal fun PlaybackResult.toProgressiveStreamLadder(): StreamLadder {
             width = stream.width.takeIf { it > 0 },
             height = stream.height.takeIf { it > 0 },
             url = url,
-            key = if (playback.protected || stream.protected) contentKey?.copyOf() else null,
+            key = if (model.protected || stream.protected) keyBytes?.copyOf() else null,
             backupUrl = stream.backupUrl.trim().takeIf {
                 it.startsWith("https://") || it.startsWith("http://")
             },
