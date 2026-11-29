@@ -802,7 +802,7 @@ constructor(
             }
             searchCursors[Triple(type, keyword, page - 1)]
         }
-        if (page > 1 && cursor == null) throw SearchSessionExpiredException()
+        if (type == ContentType.COMIC && page > 1 && cursor == null) throw SearchSessionExpiredException()
 
         val values = linkedMapOf(
             "query" to keyword,
