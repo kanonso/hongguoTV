@@ -78,6 +78,10 @@ internal class TvDownloadManager(
         Thread({ Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND); runnable.run() },
             "hongguo-download-worker").apply { isDaemon = true }
     }
+    private val controlExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread({ Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND); runnable.run() },
+            "hongguo-download-control").apply { isDaemon = true }
+    }
     private val lock = Any()
     private var maxConcurrentDownloads = preferences.getInt("max_concurrent_downloads", 1).coerceIn(1, 3)
     @Volatile private var playbackActive = false
@@ -116,24 +120,28 @@ internal class TvDownloadManager(
     fun maxConcurrentDownloads(): Int = synchronized(lock) { maxConcurrentDownloads }
 
     fun setPlaybackActive(active: Boolean) {
-        val changed = synchronized(lock) {
+        val stopIds = synchronized(lock) {
             if (playbackActive == active) return
             playbackActive = active
-            if (active) {
-                // Stop all but the first transfer. Its worker observes PENDING after the next
-                // bounded read, saves its partial file and returns it to the queue.
-                runningTasks.drop(1).forEach { id ->
-                    tasks[id]?.takeIf { it.status == TvDownloadStatus.DOWNLOADING }?.let {
-                        tasks[id] = it.copy(status = TvDownloadStatus.PENDING, error = "")
-                    }
-                    activeVideos[id]?.close()
-                    activeHlsDownloaders[id]?.cancel()
+            val ids = if (active) runningTasks.drop(1) else emptyList()
+            ids.forEach { id ->
+                tasks[id]?.takeIf { it.status == TvDownloadStatus.DOWNLOADING }?.let {
+                    tasks[id] = it.copy(status = TvDownloadStatus.PENDING, error = "")
                 }
-                persistLocked()
             }
-            true
+            if (ids.isNotEmpty()) persistLocked()
+            ids
         }
-        if (changed) { publish(); drain() }
+        publish()
+        // Closing network streams can wait on sockets; never do that in the ExoPlayer callback.
+        if (stopIds.isNotEmpty()) controlExecutor.execute {
+            stopIds.forEach { id ->
+                val resources = synchronized(lock) { activeVideos[id] to activeHlsDownloaders[id] }
+                resources.first?.close()
+                resources.second?.cancel()
+            }
+        }
+        drain()
     }
 
     fun downloadDirectoryUri(): Uri? = preferences.getString("download_directory_uri", null)?.let(Uri::parse)
@@ -356,6 +364,7 @@ internal class TvDownloadManager(
             activeHlsDownloaders.values.toList().forEach { it.cancel() }
         }
         executor.shutdownNow()
+        controlExecutor.shutdownNow()
     }
 
     private fun drain() {

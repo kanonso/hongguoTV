@@ -85,7 +85,7 @@ internal object TvSeasonMergeState {
             .putString("output_path", outputPath)
             .putString("output_uri", outputUri)
             .putString("error", error.take(500))
-            .commit()
+            .apply()
     }
 
     fun updateProgress(context: Context, progress: Int) {
