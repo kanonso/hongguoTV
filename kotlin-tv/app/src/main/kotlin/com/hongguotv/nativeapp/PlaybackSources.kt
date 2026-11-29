@@ -270,6 +270,13 @@ internal fun openStream(
                     "Skipped ${rendition.quality}P ${rendition.codec}: coded ${track?.width}x${track?.height} beyond decoder capability",
                 )
                 video.close()
+            } catch (error: RemoteVideoRangeException) {
+                video.close()
+                if (rendition.source == "sdk" && error.statusCode == 415) {
+                    Log.i("HongguoTV", "SDK helper tier ${rendition.quality}P is unsupported; trying a lower rendition")
+                    continue
+                }
+                throw error
             } catch (error: Exception) {
                 video.close()
                 throw error
