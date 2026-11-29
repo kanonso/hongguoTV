@@ -69,7 +69,7 @@ android {
             if (!legacyAudio) it.systemProperty("robolectric.enabledSdks", (23..36).joinToString(","))
             it.systemProperty(
                 "robolectric.dependency.repo.url",
-                "https://maven-central-asia.storage-download.googleapis.com/maven2/",
+                "https://maven-central.storage-download.googleapis.com/maven2/",
             )
         }
     }
