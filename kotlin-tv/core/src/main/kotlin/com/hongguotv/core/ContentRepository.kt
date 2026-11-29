@@ -1063,8 +1063,8 @@ constructor(
             if (route.headers["user-agent"].isNullOrBlank() || route.headers["accept"].isNullOrBlank()) {
                 throw IOException("video_detail 策略缺少官方 User-Agent／Accept")
             }
-            if (route.auth == "v5" && route.field21 == null) {
-                throw IOException("video_detail V5 策略缺少 field21")
+            if (route.auth != "v5" || route.field21 == null) {
+                throw IOException("video_detail 必須使用帶 field21 的官方 V5 簽名族")
             }
             val identity = playbackSession.profile(http)
             val payload = JSONObject()
