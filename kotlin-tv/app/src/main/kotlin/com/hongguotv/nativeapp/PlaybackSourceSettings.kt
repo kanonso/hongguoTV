@@ -9,7 +9,7 @@ import android.content.Context
  */
 internal class PlaybackSourceSettings(
     context: Context,
-    openHongguoAvailable: Boolean = true,
+    private val openHongguoAvailable: Boolean = true,
     private val sdkHelperSettings: HongguoWebSdkSettings = HongguoWebSdkSettings(context),
 ) {
     data class Source(
