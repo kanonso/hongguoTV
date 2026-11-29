@@ -8,6 +8,27 @@ plugins {
 val legacyAudio = providers.gradleProperty("legacyAudio").map { it.toBooleanStrict() }.getOrElse(false)
 if (!legacyAudio) layout.buildDirectory.set(file("build/platform"))
 
+// OpenHongguo v0.4.1 is rebuilt from pinned source with 16KB PT_LOAD alignment.
+// Keep the generated AAR in the root build directory so both audio variants share it.
+val openHongguoOutputDirectory = rootProject.layout.buildDirectory.dir("openhongguo-16kb")
+val openHongguoAar = openHongguoOutputDirectory.map { it.file("openhongguo-0.4.1-android-16kb.aar") }
+val buildOpenHongguo16kb = tasks.register<Exec>("buildOpenHongguo16kb") {
+    group = "build setup"
+    description = "Builds and verifies the pinned OpenHongguo Android SDK with 16KB ELF alignment."
+    val script = rootProject.file("tools/build_openhongguo_16kb.sh")
+    inputs.file(script)
+    inputs.property("openHongguoSourceCommit", "cac5dbc0e1150c0f93e309d8de68bb483f50f499")
+    inputs.property("gomobileVersion", "v0.0.0-20261011034528-197770444867")
+    inputs.property("androidNdkVersion", "27.1.12297006")
+    outputs.file(openHongguoAar)
+    environment("OPENHONGGUO_OUT_DIR", openHongguoOutputDirectory.get().asFile.absolutePath)
+    providers.environmentVariable("OPENHONGGUO_SOURCE_DIR").orNull
+        ?.takeIf { it.isNotBlank() }
+        ?.let { environment("OPENHONGGUO_SOURCE_DIR", it) }
+    commandLine("bash", script.absolutePath)
+}
+val openHongguoAarDependency = files(openHongguoAar).builtBy(buildOpenHongguo16kb)
+
 val signingProperties =
     Properties().apply {
         val config = rootProject.file("keystore.properties")
@@ -48,7 +69,7 @@ android {
             if (!legacyAudio) it.systemProperty("robolectric.enabledSdks", (23..36).joinToString(","))
             it.systemProperty(
                 "robolectric.dependency.repo.url",
-                "https://repo.maven.apache.org/maven2",
+                "https://maven-central-asia.storage-download.googleapis.com/maven2/",
             )
         }
     }
@@ -95,8 +116,9 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    // Official Apache-2.0 Android SDK: isolated anonymous profile, search, episode and playback APIs.
-    implementation("io.github.beilunyang:openhongguo:0.4.1")
+    // Official Apache-2.0 Android SDK rebuilt from v0.4.1 source with 16KB ELF alignment.
+    implementation(openHongguoAarDependency)
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
     // Ed25519 verification for project-signed source-policy envelopes on Android API 21+.
     implementation("com.bloxbean.cardano:net-i2p-crypto-eddsa:0.3.1")
     if (legacyAudio) implementation(project(":decoder-ffmpeg"))

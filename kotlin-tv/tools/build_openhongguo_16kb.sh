@@ -1,19 +1,56 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-: "${OPENHONGGUO_SOURCE_DIR:?Set OPENHONGGUO_SOURCE_DIR to a clean OpenHongguo v0.4.1 checkout}"
 : "${OPENHONGGUO_OUT_DIR:?Set OPENHONGGUO_OUT_DIR to the output directory}"
 : "${ANDROID_HOME:?Set ANDROID_HOME to the Android SDK}"
-: "${ANDROID_NDK_HOME:?Set ANDROID_NDK_HOME to the pinned Android NDK}"
-command -v gomobile >/dev/null || { echo "gomobile is required" >&2; exit 2; }
 
-SOURCE_DIR="$(cd "$OPENHONGGUO_SOURCE_DIR" && pwd)"
+readonly OPENHONGGUO_TAG="v0.4.1"
+readonly OPENHONGGUO_COMMIT="cac5dbc0e1150c0f93e309d8de68bb483f50f499"
+readonly GOMOBILE_VERSION="v0.0.0-20261011034528-197770444867"
+readonly NDK_VERSION="27.1.12297006"
 OUT_DIR="$(mkdir -p "$OPENHONGGUO_OUT_DIR" && cd "$OPENHONGGUO_OUT_DIR" && pwd)"
-MOBILE_DIR="$SOURCE_DIR/bindings/mobile"
+
+# Use the supplied checkout in CI, or fetch the exact upstream tag for local Gradle builds.
+if [[ -n "${OPENHONGGUO_SOURCE_DIR:-}" ]]; then
+  SOURCE_DIR="$(cd "$OPENHONGGUO_SOURCE_DIR" && pwd)"
+else
+  SOURCE_DIR="$OUT_DIR/source"
+  if [[ ! -d "$SOURCE_DIR/.git" ]]; then
+    rm -rf "$SOURCE_DIR"
+    git clone --depth 1 --branch "$OPENHONGGUO_TAG" https://github.com/beilunyang/openhongguo.git "$SOURCE_DIR"
+  fi
+fi
+ACTUAL_COMMIT="$(git -C "$SOURCE_DIR" rev-parse HEAD)"
+if [[ "$ACTUAL_COMMIT" != "$OPENHONGGUO_COMMIT" ]]; then
+  echo "OpenHongguo source mismatch: expected $OPENHONGGUO_COMMIT, got $ACTUAL_COMMIT" >&2
+  exit 2
+fi
+
+# Pin the NDK version used for gomobile and for ELF validation.
+export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/$NDK_VERSION}"
+if [[ ! -d "$ANDROID_NDK_HOME" || "$(basename "$ANDROID_NDK_HOME")" != "$NDK_VERSION" ]]; then
+  echo "Android NDK $NDK_VERSION is required at $ANDROID_NDK_HOME" >&2
+  exit 2
+fi
+
+# gomobile has a Go 1.26 toolchain requirement (declared by upstream go.mod).
+command -v go >/dev/null || { echo "Go 1.26.0 is required to build OpenHongguo" >&2; exit 2; }
+if ! command -v gomobile >/dev/null || ! command -v gobind >/dev/null; then
+  go install "golang.org/x/mobile/cmd/gomobile@$GOMOBILE_VERSION" "golang.org/x/mobile/cmd/gobind@$GOMOBILE_VERSION"
+  export PATH="$(go env GOPATH)/bin:$PATH"
+fi
+command -v gomobile >/dev/null || { echo "gomobile installation failed" >&2; exit 2; }
+gomobile init
+
+# Never patch the caller-supplied checkout: build from a disposable copy.
+BUILD_SOURCE_DIR="$OUT_DIR/build-source"
+rm -rf "$BUILD_SOURCE_DIR"
+cp -a "$SOURCE_DIR" "$BUILD_SOURCE_DIR"
+MOBILE_DIR="$BUILD_SOURCE_DIR/bindings/mobile"
 BUILD_SCRIPT="$MOBILE_DIR/build.sh"
 AAR="$MOBILE_DIR/android/build/outputs/aar/openhongguo-release.aar"
 
-# Patch only the Android gomobile link invocation in the temporary upstream checkout.
+# Add 16KB ELF PT_LOAD and common-page alignment to the Android gomobile external linker.
 python3 - "$BUILD_SCRIPT" <<'PY'
 import pathlib, sys
 path = pathlib.Path(sys.argv[1])
@@ -25,20 +62,20 @@ if text.count(old) != 1:
 path.write_text(text.replace(old, new), encoding="utf-8")
 PY
 
-# The upstream script builds the Go mobile core and packages its generated JNI libraries into AAR.
 (cd "$MOBILE_DIR" && ./build.sh android)
 test -s "$AAR"
 
-# Inspect every JNI library before accepting the rebuilt AAR.
+# Inspect every prebuilt native library before Gradle may consume the AAR.
 python3 - "$AAR" "$OUT_DIR" "$ANDROID_NDK_HOME" "$SOURCE_DIR" <<'PY'
 import hashlib, json, pathlib, shutil, subprocess, sys, tempfile, zipfile
 aar = pathlib.Path(sys.argv[1])
 out = pathlib.Path(sys.argv[2])
 ndk = pathlib.Path(sys.argv[3])
 source = pathlib.Path(sys.argv[4])
-readelf = ndk / "toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
-if not readelf.is_file():
-    raise SystemExit(f"llvm-readelf not found: {readelf}")
+readers = sorted((ndk / "toolchains/llvm/prebuilt").glob("*/bin/llvm-readelf"))
+if not readers:
+    raise SystemExit(f"llvm-readelf not found under {ndk}")
+readelf = readers[0]
 
 with tempfile.TemporaryDirectory(prefix="openhongguo-aar-") as temp:
     root = pathlib.Path(temp)
@@ -66,9 +103,11 @@ with tempfile.TemporaryDirectory(prefix="openhongguo-aar-") as temp:
             bad = [value for value in loads if value < 0x4000]
             if bad:
                 rendered = ", ".join(hex(value) for value in bad)
-                raise SystemExit(f"{name} is not 16KB ELF aligned; PT_LOAD alignments below 0x4000: {rendered}")
-    if not any(name.startswith("jni/arm64-v8a/") for name in native):
-        raise SystemExit("AAR has no arm64-v8a/libgojni.so")
+                raise SystemExit(f"{name} is not 16KB ELF aligned; bad PT_LOAD alignments: {rendered}")
+    expected_abis = {"arm64-v8a", "armeabi-v7a", "x86", "x86_64"}
+    actual_abis = {name.split("/")[1] for name in native}
+    if actual_abis != expected_abis:
+        raise SystemExit(f"unexpected AAR ABI set: {sorted(actual_abis)}")
     source_commit = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
     copied = out / "openhongguo-0.4.1-android-16kb.aar"
     shutil.copy2(aar, copied)
@@ -83,11 +122,11 @@ with tempfile.TemporaryDirectory(prefix="openhongguo-aar-") as temp:
         "jniLibraries": alignments,
         "loadAlignmentMinimum": "0x4000",
         "linkerFlags": ["-Wl,-z,max-page-size=16384", "-Wl,-z,common-page-size=16384"],
-        "note": "Validated rebuild candidate only; hongguoTV Gradle dependency is not switched until this artifact is reviewed and integrated.",
+        "note": "This verified AAR is consumed by hongguoTV Gradle builds.",
     }
     (out / "openhongguo-16kb-manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (out / "SHA256SUMS").write_text(f"{digest}  {copied.name}\n", encoding="ascii")
     print(json.dumps(manifest, ensure_ascii=False, indent=2))
 PY
 
-echo "Verified 16KB-aligned OpenHongguo AAR candidate: $OUT_DIR"
+echo "Verified 16KB-aligned OpenHongguo AAR: $OUT_DIR/openhongguo-0.4.1-android-16kb.aar"
