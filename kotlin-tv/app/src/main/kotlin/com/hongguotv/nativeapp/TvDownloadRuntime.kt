@@ -26,6 +26,7 @@ private class DownloadStreamOpener(context: Context) {
     }
 
     fun resolveHls(
+        seriesId: String,
         episodeId: String,
         seriesTitle: String,
         episodeNumber: Int,
@@ -35,6 +36,7 @@ private class DownloadStreamOpener(context: Context) {
     ): HlsDownloadPlan? = if (source == "openhongguo") adapter.resolveHls(episodeId, maxQuality) else null
 
     fun open(
+        seriesId: String,
         episodeId: String,
         seriesTitle: String,
         episodeNumber: Int,
@@ -55,7 +57,7 @@ private class DownloadStreamOpener(context: Context) {
             enabledSources = selected,
             openHongguoLadder = {
                 if (source == "openhongguo") adapter.resolvePlayback(episodeId)
-                else adapter.resolvePlaybackBySeriesTitle(seriesTitle, episodeNumber, episodeCount)
+                else adapter.resolvePlaybackBySeriesId(seriesId, episodeNumber, episodeCount)
             },
         ) { track -> track == null || CodecCapabilities.supports(track) }
             ?: throw IOException("没有电视可播放的清晰度")
@@ -77,11 +79,11 @@ internal object TvDownloadRuntime {
                 hlsStore = offlineHls
                 TvDownloadManager(
                     app,
-                    open = { episodeId, title, number, count, source, quality ->
-                        opener.open(episodeId, title, number, count, source, quality)
+                    open = { seriesId, episodeId, title, number, count, source, quality ->
+                        opener.open(seriesId, episodeId, title, number, count, source, quality)
                     },
-                    openHls = { episodeId, title, number, count, source, quality ->
-                        opener.resolveHls(episodeId, title, number, count, source, quality)
+                    openHls = { seriesId, episodeId, title, number, count, source, quality ->
+                        opener.resolveHls(seriesId, episodeId, title, number, count, source, quality)
                     },
                     hlsStore = offlineHls,
                     requestExecution = { DownloadTransferScheduler.request(app) },
