@@ -40,9 +40,14 @@ internal class HongguoWebSdkSettings(context: Context) {
             ?: throw IllegalArgumentException("請輸入有效的 http／https hongguo-web 網址")
         require(normalized.length <= 2048) { "伺服器網址過長" }
         require(replacementToken.length <= 2048) { "服務口令過長" }
-        check(prefs.edit().putString("base_url", normalized).commit()) { "儲存 SDK helper 網址失敗" }
-        // 留空表示保留已保存的口令，避免修改網址時意外清除 TOKEN。
+        val previousBase = prefs.getString("base_url", null)
+        val hasSavedToken = secretPrefs.contains("token")
+        if (previousBase != null && previousBase != normalized && hasSavedToken && replacementToken.isBlank()) {
+            throw IllegalArgumentException("更換伺服器網址時請重新輸入該伺服器的 TOKEN")
+        }
+        // Preserve an existing token only when the endpoint is unchanged.
         if (replacementToken.isNotBlank()) writeToken(replacementToken.trim())
+        check(prefs.edit().putString("base_url", normalized).commit()) { "儲存 SDK helper 網址失敗" }
     }
 
     @Synchronized
