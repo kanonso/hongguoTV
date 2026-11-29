@@ -250,6 +250,7 @@ internal fun openStream(
     sourceOrder: List<String> = listOf("openhongguo", "sdk", "app", "web"),
     enabledSources: Set<String> = setOf("app"),
     openHongguoLadder: (() -> StreamLadder)? = null,
+    sdkHelperLadder: (() -> StreamLadder)? = null,
     supportsTrack: (VideoTracks.Track?) -> Boolean,
 ): OpenedStream? {
     fun prepare(ladder: StreamLadder): OpenedStream? {
@@ -334,7 +335,16 @@ internal fun openStream(
                 prepare(provider.invoke())
             }
         }
-        "sdk" -> throw IOException("SDK helper 尚未提供 Android TV 原生执行档；已安全跳过")
+        "sdk" -> {
+            val provider = sdkHelperLadder
+            if (provider == null) {
+                Log.i("HongguoTV", "Skipping hongguo-web SDK helper; no server endpoint configured")
+                null
+            } else {
+                Log.i("HongguoTV", "Trying self-hosted hongguo-web official SDK playback endpoint")
+                prepare(provider.invoke())
+            }
+        }
         "web" -> {
             Log.i("HongguoTV", "Trying official public full MP4 playback fallback")
             prepare(StreamLadder(listOf(repository.publicWebsiteMp4Fallback(id))))
