@@ -2,7 +2,15 @@
 set -euo pipefail
 
 : "${OPENHONGGUO_OUT_DIR:?Set OPENHONGGUO_OUT_DIR to the output directory}"
-: "${ANDROID_HOME:?Set ANDROID_HOME to the Android SDK}"
+if [[ -z "${ANDROID_HOME:-}" ]]; then
+  PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+  LOCAL_PROPERTIES="$PROJECT_ROOT/local.properties"
+  if [[ -f "$LOCAL_PROPERTIES" ]]; then
+    ANDROID_HOME="$(sed -n 's/^sdk.dir=//p' "$LOCAL_PROPERTIES" | head -n 1)"
+    export ANDROID_HOME
+  fi
+fi
+: "${ANDROID_HOME:?Set ANDROID_HOME or configure sdk.dir in kotlin-tv/local.properties}"
 
 readonly OPENHONGGUO_TAG="v0.4.1"
 readonly OPENHONGGUO_COMMIT="cac5dbc0e1150c0f93e309d8de68bb483f50f499"
@@ -35,6 +43,10 @@ fi
 
 # gomobile has a Go 1.26 toolchain requirement (declared by upstream go.mod).
 command -v go >/dev/null || { echo "Go 1.26.0 is required to build OpenHongguo" >&2; exit 2; }
+if [[ "$(go env GOVERSION)" != "go1.26.0" ]]; then
+  echo "Go 1.26.0 is required; found $(go env GOVERSION)" >&2
+  exit 2
+fi
 if ! command -v gomobile >/dev/null || ! command -v gobind >/dev/null; then
   go install "golang.org/x/mobile/cmd/gomobile@$GOMOBILE_VERSION" "golang.org/x/mobile/cmd/gobind@$GOMOBILE_VERSION"
   export PATH="$(go env GOPATH)/bin:$PATH"

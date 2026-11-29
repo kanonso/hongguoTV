@@ -20,7 +20,7 @@ Kotlin + Android 原生 View + Media3，单 APK，默认 Android 6.0 / API 23；
 
 ## 构建
 
-需要 JDK 17、Android SDK 36 和 Build Tools 36.0.0。配置 `ANDROID_HOME` 或本机 `local.properties` 的 `sdk.dir`。
+需要 JDK 17、Android SDK 36、Build Tools 36.0.0、Android NDK 27.1.12297006 和 Go 1.26.0。设置 `ANDROID_HOME`（或在 `local.properties` 配置 `sdk.dir`）；建置脚本会自动安装固定版本的 `gomobile`，从 OpenHongguo v0.4.1 固定源码重建 16KB 对齐 AAR，再检查所有 ABI 的 ELF LOAD segment。
 
 ```sh
 ./kotlin-tv/gradlew -p kotlin-tv :core:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
