@@ -373,15 +373,19 @@ internal class TvSeasonMergeService : Service() {
         val cancelIntent = PendingIntent.getService(this, NOTIFICATION_ID + 1,
             Intent(this, TvSeasonMergeService::class.java).setAction(ACTION_CANCEL), flags)
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID) else Notification.Builder(this)
-        return builder.setSmallIcon(android.R.drawable.stat_sys_upload)
+        val notification = builder.setSmallIcon(android.R.drawable.stat_sys_upload)
             .setContentTitle("hongguoTV · ${current.title}")
             .setContentText(text)
             .setContentIntent(content)
             .setOngoing(text.startsWith("正在"))
             .setOnlyAlertOnce(true)
             .setProgress(100, progress.coerceIn(0, 100), indeterminate)
-            .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, "取消合併", cancelIntent).build())
-            .build()
+        if (text.startsWith("正在")) {
+            notification.addAction(Notification.Action.Builder(
+                android.R.drawable.ic_menu_close_clear_cancel, "取消合併", cancelIntent,
+            ).build())
+        }
+        return notification.build()
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
@@ -390,7 +394,7 @@ internal class TvSeasonMergeService : Service() {
 
     override fun onDestroy() {
         stopProgressPolling()
-        if (transformer != null) interruptMerge()
+        if (TvSeasonMergeState.read(this).status in setOf("QUEUED", "RUNNING")) interruptMerge()
         exportExecutor.shutdownNow()
         super.onDestroy()
     }

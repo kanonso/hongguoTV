@@ -139,9 +139,9 @@ internal class TvDownloadManager(
     fun downloadDirectoryUri(): Uri? = preferences.getString("download_directory_uri", null)?.let(Uri::parse)
 
     fun downloadDirectoryInfo(): String {
-        val uri = downloadDirectoryUri() ?: return "應用私有下載目錄：${directory.absolutePath}\\n完成的 MP4 會複製到所選資料夾。"
+        val uri = downloadDirectoryUri() ?: return "應用私有下載目錄：${directory.absolutePath}\n完成的 MP4 會複製到所選資料夾。"
         val folder = runCatching { DocumentFile.fromTreeUri(app, uri) }.getOrNull()
-        return "已選擇：${folder?.name ?: "外部資料夾"}\\n完成的 MP4 會複製到該位置；續傳暫存及 HLS 離線快取仍保留在應用私有目錄。"
+        return "已選擇：${folder?.name ?: "外部資料夾"}\n完成的 MP4 會複製到該位置；續傳暫存及 HLS 離線快取仍保留在應用私有目錄。"
     }
 
     fun setDownloadDirectory(uri: Uri?) {
