@@ -75,7 +75,7 @@ internal object TvSeasonMergeState {
         outputUri: String = "",
         error: String = "",
     ) {
-        val json = JSONArray().apply { paths.forEach(::put) }
+        val json = JSONArray().apply { paths.forEach { put(it) } }
         prefs(context).edit()
             .putString("status", status)
             .putString("title", title)
