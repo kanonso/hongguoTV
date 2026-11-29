@@ -9,6 +9,7 @@ import androidx.media3.common.util.UnstableApi
 import com.hongguotv.core.ContentRepository
 import com.hongguotv.core.PlaybackDeviceSession
 import java.io.IOException
+import java.io.InterruptedIOException
 
 private class DownloadStreamOpener(context: Context) {
     private val app = context.applicationContext
@@ -17,8 +18,10 @@ private class DownloadStreamOpener(context: Context) {
         playbackSession = PlaybackDeviceSession.shared,
         playbackStrategy = { strategyPack.policy() },
     )
-    private val sourceSettings = PlaybackSourceSettings(app)
     private val adapter = OpenHongguoAdapter(app)
+    private val sdkHelperSettings = HongguoWebSdkSettings(app)
+    private val sdkHelper = HongguoWebSdkHelper(sdkHelperSettings)
+    private val sourceSettings = PlaybackSourceSettings(app, adapter.isRuntimeAvailable, sdkHelperSettings)
     private val recentSources = PlaybackSourceCache()
 
     init {
@@ -33,7 +36,21 @@ private class DownloadStreamOpener(context: Context) {
         episodeCount: Int,
         source: String,
         maxQuality: Int,
-    ): HlsDownloadPlan? = if (source == "openhongguo") adapter.resolveHls(episodeId, maxQuality) else null
+    ): HlsDownloadPlan? {
+        if (source != "openhongguo") return null
+        return try {
+            adapter.resolveHls(episodeId, maxQuality)
+        } catch (failure: Exception) {
+            if (failure is InterruptedException ||
+                failure is InterruptedIOException && failure.message == "播放请求已取消"
+            ) throw failure
+            // HLS is an optional optimization. If the community provider cannot supply a clear
+            // VOD playlist, continue through the same verified MP4 source ladder instead of
+            // failing the download before the SDK-helper fallback gets a chance.
+            android.util.Log.i("HongguoTV", "OpenHongguo HLS unavailable; trying progressive source ladder")
+            null
+        }
+    }
 
     fun open(
         seriesId: String,
@@ -45,7 +62,7 @@ private class DownloadStreamOpener(context: Context) {
         maxQuality: Int,
     ): OpenedStream {
         val enabled = sourceSettings.enabled()
-        val selected = if (source == "openhongguo") enabled.intersect(setOf("openhongguo")) else enabled
+        val selected = if (source == "openhongguo") enabled.intersect(setOf("openhongguo", "sdk")) else enabled
         return openStream(
             repository.http,
             repository,
@@ -59,6 +76,7 @@ private class DownloadStreamOpener(context: Context) {
                 if (source == "openhongguo") adapter.resolvePlayback(episodeId)
                 else adapter.resolvePlaybackBySeriesId(seriesId, episodeNumber, episodeCount)
             },
+            sdkHelperLadder = { sdkHelper.resolvePlayback(episodeId, maxQuality) },
         ) { track -> track == null || CodecCapabilities.supports(track) }
             ?: throw IOException("没有电视可播放的清晰度")
     }
