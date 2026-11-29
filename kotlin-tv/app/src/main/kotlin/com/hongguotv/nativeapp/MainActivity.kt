@@ -4575,6 +4575,11 @@ class MainActivity : Activity() {
                     // Buffer the start of the queued episode once current media loading settles.
                     it.preloadConfiguration = ExoPlayer.PreloadConfiguration(2_000_000L)
                     it.addListener(bufferingIndicator)
+                    it.addListener(object : Player.Listener {
+                        override fun onIsPlayingChanged(isPlaying: Boolean) {
+                            downloadManager.setPlaybackActive(isPlaying)
+                        }
+                    })
                     playerView?.player = it
                     it.setAudioAttributes(
                         AudioAttributes.Builder()
@@ -5719,6 +5724,7 @@ class MainActivity : Activity() {
     }
 
     private fun releasePlayer(keepPrepared: Boolean = false) {
+        if (player != null) downloadManager.setPlaybackActive(false)
         cancelNextSeason()
         social.reset()
         cancelRecovery()
