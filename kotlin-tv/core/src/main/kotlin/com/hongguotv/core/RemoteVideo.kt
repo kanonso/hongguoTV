@@ -2,7 +2,7 @@
 package com.hongguotv.core
 
 /** HTTP status from a media Range request; exposed so the source ladder can retry codec 415s. */
-internal class RemoteVideoRangeException(
+class RemoteVideoRangeException(
     val statusCode: Int,
     val retryable: Boolean,
 ) : IOException("视频服务器不支持分段读取（HTTP $statusCode）")
