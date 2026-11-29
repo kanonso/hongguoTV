@@ -609,7 +609,7 @@ internal class TvDownloadManager(
             maxQuality = row.optInt("maxQuality", 1080).coerceAtLeast(1),
             source = row.optString("source"),
             seriesKey = row.optString("seriesKey").ifBlank {
-                if (row.optString("source") == "openhongguo") "openhongguo:${row.optString("seriesId")}" else row.optString("seriesId")
+                if (row.optString("source") == "openhongguo") "legacy-openhongguo:${row.optString("seriesId")}" else row.optString("seriesId")
             },
             status = TvDownloadStatus.valueOf(row.optString("status", "PAUSED")),
             bytes = row.optLong("bytes"), total = row.optLong("total"),

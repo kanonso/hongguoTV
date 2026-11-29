@@ -33,6 +33,20 @@ class TvDownloadParallelismTest {
     }
 
     @Test
+    fun legacyOpenHongguoTasksAreIsolatedWhenOriginalSeriesIdentityWasNotPersisted() {
+        val legacy = TvDownloadTask(
+            id = "legacy", seriesId = "123456", seriesTitle = "旧任务",
+            episodeId = "111", episodeNumber = 1, source = "openhongguo",
+            seriesKey = "legacy-openhongguo:123456", status = TvDownloadStatus.COMPLETED,
+        )
+        val native = legacy.copy(id = "native", seriesKey = "openhongguo:123456")
+        val fallback = legacy.copy(id = "fallback", seriesKey = "123456")
+
+        assertEquals(false, downloadGroupKey(legacy) == downloadGroupKey(native))
+        assertEquals(false, downloadGroupKey(legacy) == downloadGroupKey(fallback))
+    }
+
+    @Test
     fun configuredLimitDeterminesAvailableWorkers() {
         assertEquals(1, downloadWorkerSlots(1, 0))
         assertEquals(0, downloadWorkerSlots(1, 1))
