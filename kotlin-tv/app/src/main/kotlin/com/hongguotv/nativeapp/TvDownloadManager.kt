@@ -446,7 +446,7 @@ internal class TvDownloadManager(
                 } catch (failure: Exception) {
                     val status = synchronized(lock) { tasks[id]?.status }
                     if (status != TvDownloadStatus.DOWNLOADING || Thread.currentThread().isInterrupted ||
-                        failure.message.orEmpty().contains("超过 2 GB")
+                        failure.message.orEmpty().contains("超過 2 GB")
                     ) throw failure
                     // A valid HLS manifest does not guarantee that all segments are readable.
                     // Drop the incomplete HLS cache and retry the same episode through progressive
