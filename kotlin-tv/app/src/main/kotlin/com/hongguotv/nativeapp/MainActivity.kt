@@ -2955,7 +2955,7 @@ class MainActivity : Activity() {
         }
         content.addView(token, lp(-1, dp(48)))
         content.addView(text(
-            "建議只在可信任的區域網路使用 HTTP；跨網際網路請使用 HTTPS 並設定 TOKEN。更換網址時不需要重新輸入口令。",
+            "建議只在可信任的區域網路使用 HTTP；跨網際網路請使用 HTTPS 並設定 TOKEN。同一伺服器可留空保留口令；更換伺服器時必須重新輸入該伺服器的 TOKEN。",
             12f, muted,
         ).apply { setPadding(0, dp(10), 0, 0) })
         val dialog = AlertDialog.Builder(this)
