@@ -25,7 +25,7 @@ internal class PlaybackSourceSettings(
         Source(
             "openhongguo",
             "openhongguo 社區 Android SDK",
-            "只播放 openhongguo 搜尋結果；不跨用紅果官方分集 ID",
+            "按紅果原始 seriesId 批次查詢；只接受同系列、集數完整連續且可播放的目錄，不做劇名模糊映射",
             openHongguoAvailable,
             openHongguoAvailable,
         ),
