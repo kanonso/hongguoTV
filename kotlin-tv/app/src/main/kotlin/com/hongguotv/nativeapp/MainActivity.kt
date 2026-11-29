@@ -27,7 +27,6 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.ui.PlayerView
-import androidx.media3.transformer.*
 import com.hongguotv.core.*
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -91,8 +90,6 @@ class MainActivity : Activity() {
     private val downloadManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         TvDownloadRuntime.get(applicationContext, schedulePending = true)
     }
-    private var activeSeasonMerge: Transformer? = null
-    private var activeSeasonMergePoll: Runnable? = null
 
     private val openHongguoAdapter by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         OpenHongguoAdapter(applicationContext)
@@ -2916,8 +2913,8 @@ class MainActivity : Activity() {
     }
 
     private fun mergeDownloadedSeries(seriesTasks: List<TvDownloadTask>) {
-        if (activeSeasonMerge != null) {
-            Toast.makeText(this, "已有合并任务正在进行", Toast.LENGTH_SHORT).show()
+        if (TvSeasonMergeState.isBusy(this)) {
+            Toast.makeText(this, "已有背景合併任務正在進行", Toast.LENGTH_SHORT).show()
             return
         }
         val completed = seriesTasks.filter { it.status == TvDownloadStatus.COMPLETED }
@@ -2926,128 +2923,50 @@ class MainActivity : Activity() {
             it.mediaFormat != "hls" && java.io.File(it.filePath).let { file -> file.isFile && file.canRead() }
         }
         if (mergeable.size < 2) {
-            tvTools.info(
-                "合并本季",
-                "至少需要 2 集已完成的 MP4 单文件下载。HLS 离线缓存目前不能直接合并。",
-                root,
-            )
+            tvTools.info("合併本季", "至少需要 2 集已完成的 MP4 單檔下載。HLS 離線快取目前不能直接合併。", root)
             return
         }
-        val outputDirectory = java.io.File(filesDir, "downloads/merged").apply { mkdirs() }
-        val safeTitle = seriesTasks.firstOrNull()?.seriesTitle.orEmpty()
-            .replace(Regex("[^\\p{L}\\p{N}._ -]"), "_").trim().take(48).ifBlank { "短剧" }
-        val output = java.io.File(outputDirectory, "${safeTitle}_合并_${System.currentTimeMillis()}.mp4")
-        val editedItems = mergeable.map { task ->
-            val file = java.io.File(task.filePath)
-            EditedMediaItem.Builder(MediaItem.fromUri(android.net.Uri.fromFile(file))).build()
-        }
-        val sequence = EditedMediaItemSequence.Builder(editedItems).build()
-        val composition = Composition.Builder(listOf(sequence)).build()
-        var progressDialog: AlertDialog? = null
-        lateinit var transformer: Transformer
-        val listener = object : Transformer.Listener {
-            override fun onCompleted(composition: Composition, result: ExportResult) {
-                if (activeSeasonMerge !== transformer) return
-                activeSeasonMerge = null
-                activeSeasonMergePoll?.let(main::removeCallbacks)
-                activeSeasonMergePoll = null
-                progressDialog?.takeIf { it.isShowing }?.dismiss()
-                Toast.makeText(this@MainActivity, "合并完成：${mergeable.size} 集", Toast.LENGTH_LONG).show()
-                runCatching {
-                    val uri = androidx.core.content.FileProvider.getUriForFile(
-                        this@MainActivity, "${packageName}.updates", output,
-                    )
-                    val viewIntent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
-                        setDataAndType(uri, "video/mp4")
-                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        clipData = android.content.ClipData.newUri(contentResolver, output.name, uri)
-                    }
-                    startActivity(android.content.Intent.createChooser(viewIntent, "选择外部播放器"))
-                }.onFailure {
-                    tvTools.info("合并完成", "文件已保存：${output.absolutePath}\n无法自动打开外部播放器，请从文件管理器选择此 MP4。", root)
-                }
-            }
+        val title = seriesTasks.firstOrNull()?.seriesTitle.orEmpty()
+        val started = TvSeasonMergeService.start(
+            this,
+            title,
+            mergeable.map { it.filePath },
+            downloadManager.downloadDirectoryUri()?.toString().orEmpty(),
+        )
+        Toast.makeText(
+            this,
+            if (started) "已在背景開始合併 ${mergeable.size} 集；可以繼續瀏覽或播放。" else "無法啟動背景合併，請稍後重試。",
+            Toast.LENGTH_LONG,
+        ).show()
+    }
 
-            override fun onError(composition: Composition, result: ExportResult, exception: ExportException) {
-                if (activeSeasonMerge !== transformer) return
-                activeSeasonMerge = null
-                activeSeasonMergePoll?.let(main::removeCallbacks)
-                activeSeasonMergePoll = null
-                progressDialog?.takeIf { it.isShowing }?.dismiss()
-                output.delete()
-                tvTools.info(
-                    "合并失败",
-                    "装置可能不支持其中某集的解码或编码格式。原始下载文件不会被删除。\n${exception.message.orEmpty().take(180)}",
-                    root,
-                )
-            }
+    private fun openSeasonMergeOutput() {
+        val state = TvSeasonMergeState.read(this)
+        val uri = runCatching {
+            if (state.outputUri.isNotBlank()) android.net.Uri.parse(state.outputUri)
+            else androidx.core.content.FileProvider.getUriForFile(
+                this, "${packageName}.updates", java.io.File(state.outputPath),
+            )
+        }.getOrNull() ?: run {
+            tvTools.info("合併影片", "找不到合併後的影片檔案。", root)
+            return
         }
-        try {
-            transformer = Transformer.Builder(this).addListener(listener)
-                .setVideoMimeType(MimeTypes.VIDEO_H264)
-                .setAudioMimeType(MimeTypes.AUDIO_AAC)
-                .build()
-            activeSeasonMerge = transformer
-            val omittedHls = completed.count { it.mediaFormat == "hls" }
-            val dialog = AlertDialog.Builder(this)
-                .setTitle("合并本季影片")
-                .setMessage(
-                    "正在合并已完成的 ${mergeable.size} 集，输出为 H.264/AAC MP4。" +
-                        if (omittedHls > 0) "\n另有 $omittedHls 集是 HLS 离线缓存，本次不会加入。" else "",
-                )
-                .setNegativeButton("取消合并", null)
-                .setCancelable(false)
-                .create()
-            progressDialog = dialog
-            dialog.setOnShowListener {
-                dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
-                    if (activeSeasonMerge === transformer) {
-                        activeSeasonMerge = null
-                        activeSeasonMergePoll?.let(main::removeCallbacks)
-                        activeSeasonMergePoll = null
-                        transformer.cancel()
-                        transformer.removeAllListeners()
-                        output.delete()
-                        dialog.dismiss()
-                    }
-                }
-            }
-            dialog.show()
-            transformer.start(composition, output.absolutePath)
-            val progressHolder = ProgressHolder()
-            val poll = object : Runnable {
-                override fun run() {
-                    if (activeSeasonMerge !== transformer || !dialog.isShowing) return
-                    val state = transformer.getProgress(progressHolder)
-                    if (state == Transformer.PROGRESS_STATE_AVAILABLE) {
-                        dialog.setMessage(
-                            "合并中 ${progressHolder.progress}% · ${mergeable.size} 集\n" +
-                                "請保持應用在前景，低階裝置可能需要較長時間。",
-                        )
-                    }
-                    if (state != Transformer.PROGRESS_STATE_NOT_STARTED) main.postDelayed(this, 500)
-                }
-            }
-            activeSeasonMergePoll = poll
-            main.post(poll)
-        } catch (failure: Exception) {
-            activeSeasonMerge?.takeIf { it === runCatching { transformer }.getOrNull() }?.let {
-                runCatching { it.cancel(); it.removeAllListeners() }
-            }
-            activeSeasonMerge = null
-            activeSeasonMergePoll?.let(main::removeCallbacks)
-            activeSeasonMergePoll = null
-            output.delete()
-            progressDialog?.takeIf { it.isShowing }?.dismiss()
-            tvTools.info("无法开始合并", failure.message.orEmpty().take(180), root)
+        val view = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "video/mp4")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            clipData = android.content.ClipData.newUri(contentResolver, "合併影片", uri)
         }
+        runCatching { startActivity(Intent.createChooser(view, "選擇外部播放器")) }
+            .onFailure { tvTools.info("無法開啟播放器", "影片已保存，請從檔案管理器開啟。", root) }
     }
 
     private fun showDownloadManager(anchor: View? = null) {
         val list = column()
         val controls = row().apply { gravity = Gravity.CENTER_VERTICAL }
         val bodyContent = column()
+        val mergeStatusPanel = column()
         bodyContent.addView(controls)
+        bodyContent.addView(mergeStatusPanel)
         bodyContent.addView(list)
         val scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -3055,7 +2974,61 @@ class MainActivity : Activity() {
             addView(bodyContent, android.widget.FrameLayout.LayoutParams(-1, -2))
         }
         lateinit var dialog: AlertDialog
+        fun renderMergeStatus() {
+            mergeStatusPanel.removeAllViews()
+            val state = TvSeasonMergeState.read(this)
+            if (state.status == "IDLE") return
+            val panel = column().apply {
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = TvVisual.panel(this@MainActivity)
+            }
+            val statusTitle = when (state.status) {
+                "QUEUED" -> "背景合併排隊中"
+                "RUNNING" -> "背景合併中 · ${state.progress}%"
+                "COMPLETED" -> "背景合併完成"
+                "FAILED" -> "背景合併失敗"
+                "INTERRUPTED" -> "背景合併中斷"
+                "CANCELLED" -> "背景合併已取消"
+                else -> state.status
+            }
+            panel.addView(text("$statusTitle · ${state.title}", 14f).apply { setTypeface(null, Typeface.BOLD) })
+            if (state.status == "RUNNING" || state.status == "QUEUED") {
+                val progress = ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply {
+                    max = 100
+                    this.progress = state.progress
+                    isIndeterminate = state.status == "QUEUED"
+                }
+                panel.addView(progress, lp(-1, dp(8)))
+            }
+            if (state.error.isNotBlank()) panel.addView(text(state.error, 12f, muted).apply { setPadding(0, dp(5), 0, 0) })
+            val actions = row()
+            fun mergeAction(label: String, callback: () -> Unit) {
+                val button = Button(this).apply {
+                    text = label
+                    isFocusable = true
+                    isAllCaps = false
+                    textSize = 12f
+                    minHeight = dp(40)
+                    focusStyle(this)
+                    setOnClickListener { callback() }
+                }
+                actions.addView(button, lp(-2, -2).apply { rightMargin = dp(8) })
+            }
+            when (state.status) {
+                "QUEUED", "RUNNING" -> mergeAction("取消合併") { TvSeasonMergeService.cancel(this@MainActivity) }
+                "COMPLETED" -> mergeAction("用外部播放器開啟") { openSeasonMergeOutput() }
+                "FAILED", "INTERRUPTED", "CANCELLED" -> mergeAction("重新合併") {
+                    if (!TvSeasonMergeService.retry(this@MainActivity)) {
+                        Toast.makeText(this@MainActivity, "目前無法重新啟動合併。", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            panel.addView(actions)
+            mergeStatusPanel.addView(panel, lp(-1, -2).apply { bottomMargin = dp(8) })
+        }
+
         fun render(items: List<TvDownloadTask>) {
+            renderMergeStatus();
             val restoreFocusTag = (currentFocus?.tag as? String)?.takeIf { it.startsWith("download-action:") }
             var firstAction: View? = null
             controls.removeAllViews()
@@ -3189,10 +3162,18 @@ class MainActivity : Activity() {
             .setView(scroll)
             .setNegativeButton("关闭", null)
             .create()
+        val mergePreferences = getSharedPreferences(TvSeasonMergeState.PREFS, MODE_PRIVATE)
+        val mergeStateObserver = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            main.post { if (::root.isInitialized && dialog.isShowing) renderMergeStatus() }
+        }
+        mergePreferences.registerOnSharedPreferenceChangeListener(mergeStateObserver)
         val stopObserving = downloadManager.observe { items ->
             main.post { if (::root.isInitialized && dialog.isShowing) render(items) }
         }
-        dialog.setOnDismissListener { stopObserving() }
+        dialog.setOnDismissListener {
+            stopObserving()
+            mergePreferences.unregisterOnSharedPreferenceChangeListener(mergeStateObserver)
+        }
         dialog.show()
     }
 

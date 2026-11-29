@@ -153,7 +153,7 @@ internal class TvSeasonMergeService : Service() {
     private var transformer: Transformer? = null
     private var progressPoll: Runnable? = null
     private var output: File? = null
-    private var current = TvSeasonMergeState.read(this)
+    private lateinit var current: TvSeasonMergeSnapshot
     private var started = false
 
     override fun onCreate() {
@@ -162,6 +162,7 @@ internal class TvSeasonMergeService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        current = TvSeasonMergeState.read(this)
         startAsForeground()
         if (intent?.action == ACTION_CANCEL) {
             cancelMerge()
@@ -379,7 +380,7 @@ internal class TvSeasonMergeService : Service() {
             .setOngoing(text.startsWith("正在"))
             .setOnlyAlertOnce(true)
             .setProgress(100, progress.coerceIn(0, 100), indeterminate)
-            .addAction(Notification.Action.Builder(null, "取消合併", cancelIntent).build())
+            .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, "取消合併", cancelIntent).build())
             .build()
     }
 
