@@ -12,7 +12,12 @@ import okhttp3.mockwebserver.MockWebServer
 import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [26])
 class HongguoWebPlaybackFallbackTest {
     @Test
     fun openHongguoFailureFallsThroughToSelfHostedSdkHelperRangeStream() {
