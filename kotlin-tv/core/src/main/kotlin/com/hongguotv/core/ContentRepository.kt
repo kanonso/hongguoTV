@@ -192,6 +192,7 @@ constructor(
     private val clock: () -> Long = System::currentTimeMillis,
     private val playbackSession: PlaybackDeviceSession = PlaybackDeviceSession(),
     private val sleep: (Long) -> Unit = Thread::sleep,
+    private val playbackResolver: PlaybackResolver? = null,
 ) {
     // 签名时钟与应用时钟同源：测试可注入，重签后的 ts/_rticket 保持在同一时间基上。
     private val signer = Signer(clock)
@@ -997,7 +998,24 @@ constructor(
         speculative: Boolean = false,
         onPrimaryEmpty: (() -> Unit)? = null,
     ): StreamLadder =
-        RequestScope.withDeadline(System.nanoTime() + TimeUnit.SECONDS.toNanos(if (speculative) 2 else 8)) {
+        RequestScope.withDeadline(
+            System.nanoTime() + TimeUnit.SECONDS.toNanos(
+                if (speculative) 2 else if (playbackResolver != null) 12 else 8
+            )
+        ) {
+            // Prefer the maintained openhongguo SDK for normal playback. If it cannot provide a
+            // progressive stream for this episode, keep the existing protocol path as a fallback.
+            playbackResolver?.let { resolver ->
+                try {
+                    val resolved = resolver.resolve(id, speculative)
+                    if (resolved.renditions.isNotEmpty()) return@withDeadline resolved
+                } catch (problem: IOException) {
+                    RequestScope.ensureActive()
+                    if (problem is java.io.InterruptedIOException || Thread.currentThread().isInterrupted) {
+                        throw problem
+                    }
+                }
+            }
             val profile = if (speculative) playbackSession.existing()
                 ?: throw IOException("播放设备尚未就绪") else playbackSession.profile(http)
             try {
