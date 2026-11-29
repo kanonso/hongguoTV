@@ -224,7 +224,7 @@ class FeedStartupCacheTest {
                         val json =
                             when (req.url.encodedPath) {
                                 "/detail" ->
-                                    """<script>_ROUTER_DATA={"loaderData":{"detail_page":{"seriesDetail":{"series_id":"101","series_title":"缓存作品","vid_list":["10101","10102"]}}}};</script>"""
+                                    """<script>_ROUTER_DATA={"loaderData":{"detail_page":{"seriesDetail":{"series_id":"101","series_title":"缓存作品","episode_cnt":2,"vid_list":["10101","10102"]}}}};</script>"""
                                 "/novel/player/multi_video_model/preload/v1" ->
                                     """{"data":{"10101":{"video_model":{"video_list":[{"main_url":"https://example.test/video","video_meta":{"definition":"720p","codec_type":"h264","vwidth":720,"vheight":1280},"encrypt_info":{"encrypt":false}}]}}}}"""
                                 else -> error("Unexpected request")
@@ -309,7 +309,7 @@ class FeedStartupCacheTest {
                         val json =
                             when (req.url.encodedPath) {
                                 "/detail" ->
-                                    """<script>_ROUTER_DATA={"loaderData":{"detail_page":{"seriesDetail":{"series_id":"101","series_title":"缓存作品","vid_list":["10101","10102"]}}}};</script>"""
+                                    """<script>_ROUTER_DATA={"loaderData":{"detail_page":{"seriesDetail":{"series_id":"101","series_title":"缓存作品","episode_cnt":2,"vid_list":["10101","10102"]}}}};</script>"""
                                 "/novel/player/multi_video_model/preload/v1" ->
                                     """{"data":{"10101":{"video_model":{"video_list":[{"main_url":"https://example.test/video","video_meta":{"definition":"720p","codec_type":"h264","vwidth":720,"vheight":1280},"encrypt_info":{"encrypt":false}}]}}}}"""
                                 else -> throw EmptyPlaybackResponseException("fixture-stale-hint")
@@ -357,7 +357,7 @@ class FeedStartupCacheTest {
             paths += request.url.encodedPath
             val body = when (request.url.encodedPath) {
                 "/detail" ->
-                    """<script>_ROUTER_DATA={"loaderData":{"detail_page":{"seriesDetail":{"series_id":"101","series_title":"缓存作品","vid_list":["10101","10102"]}}}};</script>"""
+                    """<script>_ROUTER_DATA={"loaderData":{"detail_page":{"seriesDetail":{"series_id":"101","series_title":"缓存作品","episode_cnt":2,"vid_list":["10101","10102"]}}}};</script>"""
                 else -> ""
             }
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
