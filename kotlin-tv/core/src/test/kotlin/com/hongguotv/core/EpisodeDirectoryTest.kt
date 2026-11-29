@@ -153,7 +153,7 @@ class EpisodeDirectoryTest {
             repository(requests, strategy = appPolicy(), app = appDetail(duplicateRows)).detail(seriesId)
             fail("Duplicate episode IDs must be rejected")
         } catch (failure: IOException) {
-            assertTrue(failure.message.orEmpty().contains("重复"))
+            assertTrue((failure.cause?.message ?: failure.message).orEmpty().contains("重复"))
         }
         assertEquals(2, requests.size)
     }
@@ -167,7 +167,7 @@ class EpisodeDirectoryTest {
             repository(requests, strategy = appPolicy(), app = response).detail(seriesId)
             fail("A different series ID must not be mapped")
         } catch (failure: IOException) {
-            assertTrue(failure.message.orEmpty().contains("不同剧集"))
+            assertTrue((failure.cause?.message ?: failure.message).orEmpty().contains("不同剧集"))
         }
         assertEquals(2, requests.size)
     }
