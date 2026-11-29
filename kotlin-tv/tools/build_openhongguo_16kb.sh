@@ -35,8 +35,11 @@ if [[ "$ACTUAL_COMMIT" != "$OPENHONGGUO_COMMIT" ]]; then
 fi
 
 # Pin the NDK version used for gomobile and for ELF validation.
-export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/$NDK_VERSION}"
-if [[ ! -d "$ANDROID_NDK_HOME" || "$(basename "$ANDROID_NDK_HOME")" != "$NDK_VERSION" ]]; then
+# setup-android may export ANDROID_NDK_HOME for a different preinstalled NDK;
+# do not let that default override the version installed by this workflow.
+ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
+export ANDROID_NDK_HOME
+if [[ ! -d "$ANDROID_NDK_HOME" ]]; then
   echo "Android NDK $NDK_VERSION is required at $ANDROID_NDK_HOME" >&2
   exit 2
 fi
