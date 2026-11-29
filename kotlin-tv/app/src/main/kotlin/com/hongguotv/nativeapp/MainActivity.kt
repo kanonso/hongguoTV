@@ -83,8 +83,14 @@ class MainActivity : Activity() {
         return "策略版本：${status.revision} · 路由：${status.routeCount} 条 · 来源：${status.source}\n发布时间：$issued\n最近检查：$checked\n" +
             (status.error.takeIf { it.isNotBlank() }?.let { "状态：$it" } ?: "签名校验：已启用")
     }
+    private val hongguoWebSdkSettings by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        HongguoWebSdkSettings(applicationContext)
+    }
+    private val hongguoWebSdkHelper by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        HongguoWebSdkHelper(hongguoWebSdkSettings)
+    }
     private val playbackSourceSettings by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        PlaybackSourceSettings(applicationContext, openHongguoAdapter.isRuntimeAvailable)
+        PlaybackSourceSettings(applicationContext, openHongguoAdapter.isRuntimeAvailable, hongguoWebSdkSettings)
     }
     // Application-scoped queue: downloads must not retain or depend on this Activity.
     private val downloadManagerDelegate = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
@@ -2575,7 +2581,7 @@ class MainActivity : Activity() {
                     setting("手机控制台 · 搜索 / 遥控 / 账户片单") { phoneConsole.show(null) }
                 }
                 5 -> {
-                    content.addView(text("播放来源按上方优先级依次尝试。只有标示可用的来源会参与播放；失败后自动继续下一个来源。", 14f, muted).apply {
+                    content.addView(text("播放来源按上方优先级依次尝试。hongguo-web SDK helper 需先在同一局域网的 NAS／PC／Docker 主机部署服务，再设置 HTTP／HTTPS 地址；电视端只请求其 Range 媒体 API，官方 SDK 签名与 CENC 解密在服务器端完成。", 14f, muted).apply {
                         setPadding(0, 0, 0, dp(12))
                     })
                     val sourceRows = mutableListOf<View>()
@@ -2599,7 +2605,7 @@ class MainActivity : Activity() {
                             copy.addView(text(source.title, 15f))
                             copy.addView(text(source.description, 12f, if (source.available) muted else Color.rgb(208, 151, 84)))
                             row.addView(copy, lp(0, -2).apply { weight = 1f })
-                            val state = if (!source.available) "Android 不可用" else if (id in enabled) "已啟用" else "已停用"
+                            val state = if (!source.available && id == "sdk") "未设置服务" else if (!source.available) "Android 不可用" else if (id in enabled) "已啟用" else "已停用"
                             row.addView(text(state, 12f, if (source.available && id in enabled) accent else muted))
                             fun sourceAction(label: String, active: Boolean, tag: String, action: () -> Unit) {
                                 val control = Button(this).apply {
@@ -2637,6 +2643,11 @@ class MainActivity : Activity() {
                         }
                         restoreFocusTag?.let { tag ->
                             content.post { content.findViewWithTag<View>(tag)?.requestFocus() }
+                        }
+                    }
+                    setting("設定 hongguo-web SDK Helper") {
+                        showHongguoWebSdkSettings(content) { restoreTag ->
+                            refreshSources(restoreTag)
                         }
                     }
                     setting("恢復預設來源順序") {
@@ -3972,12 +3983,13 @@ class MainActivity : Activity() {
                             metadataAhead = data.episodes.drop(selectedIndex + 1).take(2),
                             sourceOrder = playbackSourceSettings.order(),
                             enabledSources = if (data.episodeSource == "openhongguo")
-                                setOf("openhongguo")
+                                playbackSourceSettings.enabled().intersect(setOf("openhongguo", "sdk"))
                             else playbackSourceSettings.enabled(),
                             openHongguoLadder = {
                                 if (data.episodeSource == "openhongguo") openHongguoAdapter.resolvePlayback(requestedId)
                                 else openHongguoAdapter.resolvePlaybackBySeriesId(data.series.id, selectedIndex + 1, data.episodes.size)
                             },
+                            sdkHelperLadder = { hongguoWebSdkHelper.resolvePlayback(requestedId, maxQuality) },
                         ) {
                             it == null || CodecCapabilities.supports(it)
                         }
