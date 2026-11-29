@@ -11,6 +11,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okio.Buffer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -57,6 +58,7 @@ class HongguoWebPlaybackFallbackTest {
                                 url = server.url("/api/stream/123456789?q=720p").toString(),
                                 key = null,
                                 source = "sdk",
+                                authorization = "Bearer fixture-token",
                             ),
                         ),
                     )
@@ -66,7 +68,11 @@ class HongguoWebPlaybackFallbackTest {
             try {
                 assertEquals("sdk", opened.video.info.source)
                 assertEquals(16L, opened.video.total)
-                assertEquals("/api/stream/123456789", server.takeRequest().requestUrl!!.encodedPath)
+                val request = server.takeRequest()
+                assertEquals("/api/stream/123456789", request.requestUrl!!.encodedPath)
+                assertEquals("720p", request.requestUrl!!.queryParameter("q"))
+                assertNull(request.requestUrl!!.queryParameter("at"))
+                assertEquals("Bearer fixture-token", request.getHeader("Authorization"))
             } finally {
                 opened.close()
             }
