@@ -35,18 +35,20 @@ def sha256(path):
             digest.update(chunk)
     return digest.hexdigest()
 
-def verify_openhongguo_16kb(apk, readelf):
+def verify_openhongguo_16kb(apk, readelf, zipalign):
     with zipfile.ZipFile(apk) as archive:
         native = sorted(
             name for name in archive.namelist()
-            if name.startswith("lib/") and name.endswith("/libgojni.so")
+            if name.startswith("lib/") and name.endswith(".so")
         )
-        if not native:
+        if not any(name.endswith("/libgojni.so") for name in native):
             raise SystemExit(f"OpenHongguo libgojni.so is missing from {apk.name}")
+        if not native:
+            raise SystemExit(f"No native shared libraries were packaged in {apk.name}")
         results = {}
         with tempfile.TemporaryDirectory(prefix="hongguotv-apk-elf-") as temp:
             for name in native:
-                target = Path(temp) / Path(name).name
+                target = Path(temp) / (name.split("/")[1] + "_" + Path(name).name)
                 target.write_bytes(archive.read(name))
                 output = run(str(readelf), "-lW", str(target))
                 loads = []
@@ -64,7 +66,9 @@ def verify_openhongguo_16kb(apk, readelf):
                     rendered = ", ".join(hex(value) for value in bad)
                     raise SystemExit(f"{apk.name}:{name} is not 16KB aligned: {rendered}")
                 abi = name.split("/")[1]
-                results[abi] = [hex(value) for value in loads]
+                results[name] = [hex(value) for value in loads]
+        # Check the ZIP alignment of stored native libraries, not only ELF p_align.
+        run(str(zipalign), "-c", "-P", "16", "4", str(apk))
         return results
 
 
@@ -76,6 +80,9 @@ def main():
     if not readelf_candidates:
         raise SystemExit(f"Cannot locate llvm-readelf under pinned NDK: {ndk}")
     readelf = readelf_candidates[0]
+    zipalign = build_tools / "zipalign"
+    if not zipalign.is_file():
+        raise SystemExit(f"Cannot locate zipalign: {zipalign}")
     aapt = build_tools / "aapt"
     apksigner = build_tools / "apksigner"
     gradle = (APP / "build.gradle.kts").read_text()
@@ -130,7 +137,7 @@ def main():
         if len(certs) != 1 or certs[0].lower() == RELEASE_CERTIFICATE:
             raise SystemExit(f"Debug APK signer is absent or unexpectedly matches production: {apk_name}")
 
-        native_alignment = verify_openhongguo_16kb(source, readelf)
+        native_alignment = verify_openhongguo_16kb(source, readelf, zipalign)
 
         target_name = f"hongguotv-{version}-debug-{label}.apk"
         target = output / target_name
