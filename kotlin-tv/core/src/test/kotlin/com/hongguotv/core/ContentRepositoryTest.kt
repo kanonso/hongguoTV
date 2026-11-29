@@ -16,6 +16,47 @@ class ContentRepositoryTest {
     private val playbackModel =
         """{"data":{"123":{"video_model":{"video_list":[{"main_url":"https://example.test/video","video_meta":{"definition":"720p","codec_type":"h264","vwidth":720,"vheight":1280},"encrypt_info":{"encrypt":false}}]}}}}"""
 
+    private fun appSearchPolicy(): PlaybackStrategyPolicy = PlaybackStrategyPolicy(
+        revision = 2,
+        keyId = "test",
+        issuedAt = "2026-11-29T00:00:00Z",
+        expiresAt = null,
+        routes = listOf(
+            PlaybackStrategyRoute(
+                id = "app_search",
+                enabled = true,
+                order = 10,
+                auth = "v5",
+                url = "https://api5-normal-sinfonlinea.fqnovel.com/reading/bookapi/search/tab/v",
+                values = mapOf(
+                    "aid" to "8662",
+                    "app_name" to "novelread",
+                    "version_code" to "74532",
+                    "version_name" to "7.4.5.32",
+                    "update_version_code" to "74532",
+                    "manifest_version_code" to "74532",
+                    "os" to "android",
+                    "ssmix" to "a",
+                    "channel" to "update_64",
+                    "device_platform" to "android",
+                    "device_type" to "25053RT47C",
+                    "device_brand" to "Redmi",
+                    "os_version" to "16",
+                    "os_api" to "36",
+                    "ac" to "wifi",
+                    "language" to "zh",
+                    "host_abi" to "arm64-v8a",
+                ),
+                body = emptyMap(),
+                headers = mapOf(
+                    "user-agent" to "com.phoenix.read/74532 (Android 16)",
+                    "accept" to "application/json",
+                ),
+                field21 = 312,
+            ),
+        ),
+    )
+
     @Test
     fun previewModelCanBeHandedToAnotherRepositoryOnceWithoutDuplicatingRequest() {
         var reads = 0
@@ -1009,6 +1050,7 @@ class ContentRepositoryTest {
                 .build(),
             clock,
             PlaybackDeviceSession { DeviceRegister.Registered("333", "444") },
+            playbackStrategy = { appSearchPolicy() },
         )
 
     private fun rankPayload(page: Int = 1, totalPages: Int = 2) =
@@ -1307,11 +1349,9 @@ class ContentRepositoryTest {
         var requests = 0
         val repo = repository { request ->
             requests++
-            assertNotNull(request.header("x-gorgon"))
-            assertEquals(
-                VendorConstants.device["device_id"],
-                request.url.queryParameter("device_id"),
-            )
+            assertNotNull(request.header("x-medusa"))
+            assertNotNull(request.header("x-helios"))
+            assertEquals("333", request.url.queryParameter("device_id"))
             assertEquals("19", request.url.queryParameter("tab_type"))
             assertEquals(if (requests == 1) "0" else "20", request.url.queryParameter("offset"))
             assertEquals("修仙", request.url.queryParameter("query"))
