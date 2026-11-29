@@ -941,29 +941,58 @@ constructor(
                 .optJSONObject("detail_page")
                 ?.optJSONObject("seriesDetail") ?: throw IOException("剧集详情暂不可用")
         val expectedCount = EpisodeDirectory.expectedCount(o)
-        if (expectedCount !in 1..10000) {
-            throw IOException("官网没有提供可验证的总集数，暂不能建立完整分集目录")
-        }
-
-        // Use the signed official App video_detail route first. A partial website preview is
-        // never accepted as a complete directory; it is only a fallback when it contains all IDs.
-        val episodes = try {
-            appEpisodeDirectory(id, expectedCount)
-        } catch (appFailure: Exception) {
-            RequestScope.ensureActive()
-            val websiteEpisodes = EpisodeDirectory.fromWeb(o)
-                ?.takeIf { it.size == expectedCount }
-            if (websiteEpisodes != null) {
-                websiteEpisodes
-            } else {
-                throw IOException(
-                    "官方 App 动态 video_detail 路由不可用，官网也没有完整分集；请检查签名策略包",
-                    appFailure,
-                )
-            }
-        }
+        val episodes = completeEpisodeDirectory(id, expectedCount, o)
         RequestScope.ensureActive()
         return Detail(card(o).copy(id = id), episodes)
+    }
+
+    /**
+     * Full-directory source order after the caller's OpenHongguo lookup:
+     * signed official App video_detail first, then the official website's public full directory.
+     */
+    fun completeEpisodeDirectory(seriesId: String, expectedEpisodeCount: Int): List<String> =
+        completeEpisodeDirectory(seriesId, expectedEpisodeCount, null)
+
+    private fun completeEpisodeDirectory(
+        seriesId: String,
+        expectedEpisodeCount: Int,
+        websiteDetail: JSONObject?,
+    ): List<String> {
+        require(seriesId.matches(Regex("[0-9]{1,30}")))
+        require(expectedEpisodeCount in 1..10000) {
+            "红果剧集没有可验证的总集数，不能安全建立完整目录"
+        }
+        var appFailure: Exception? = null
+        val appEpisodes = try {
+            appEpisodeDirectory(seriesId, expectedEpisodeCount)
+        } catch (failure: Exception) {
+            RequestScope.ensureActive()
+            if (Thread.currentThread().isInterrupted) throw failure
+            appFailure = failure
+            null
+        }
+        if (appEpisodes != null) return appEpisodes
+
+        val detail = try {
+            websiteDetail ?: router("$site/detail?series_id=$seriesId")
+                .optJSONObject("detail_page")
+                ?.optJSONObject("seriesDetail")
+                ?: throw IOException("官网没有返回剧集详情")
+        } catch (failure: Exception) {
+            RequestScope.ensureActive()
+            val unavailable = IOException("官方 App 动态入口失败，官网详情也不可用", appFailure ?: failure)
+            if (appFailure != null && appFailure !== failure) unavailable.addSuppressed(failure)
+            throw unavailable
+        }
+        val websiteEpisodes = EpisodeDirectory.fromWeb(detail)
+            ?.takeIf { it.size == expectedEpisodeCount }
+        if (websiteEpisodes != null) return websiteEpisodes
+
+        val unavailable = IOException(
+            "官方 App video_detail 动态路由不可用，官网只返回预览分集；请检查签名策略包",
+            appFailure,
+        )
+        throw unavailable
     }
 
     /**
