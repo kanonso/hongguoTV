@@ -24,7 +24,7 @@ import org.robolectric.shadows.ShadowLooper
 @LooperMode(LooperMode.Mode.PAUSED)
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 class CloudResumePlaybackTest {
-    private val series = Series("71", "云端续播测试")
+    private val series = Series("71", "云端续播测试", badge = "全 3 集")
     private val cloud = CloudProgress(series, "999", 2, 45000, 90000, 2000)
 
     private fun get(target: Any, name: String): Any? =
@@ -62,7 +62,7 @@ class CloudResumePlaybackTest {
                             val request = chain.request()
                             val body =
                                 if (request.url.encodedPath == "/detail") {
-                                    """<script>_ROUTER_DATA={"loaderData":{"detail_page":{"seriesDetail":{"series_id":"71","series_name":"云端续播测试","vid_list":["101","102","103"]}}}};</script>"""
+                                    """<script>_ROUTER_DATA={"loaderData":{"detail_page":{"seriesDetail":{"series_id":"71","series_name":"云端续播测试","episode_cnt":3,"vid_list":["101","102","103"]}}}};</script>"""
                                 } else """{"Code":110001}"""
                             Response.Builder()
                                 .request(request)
