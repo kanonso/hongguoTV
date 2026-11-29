@@ -1357,6 +1357,7 @@ class ContentRepositoryTest {
         var requests = 0
         val repo = repository { request ->
             requests++
+            assertNotNull(request.header("x-gorgon"))
             assertNotNull(request.header("x-medusa"))
             assertNotNull(request.header("x-helios"))
             assertEquals("333", request.url.queryParameter("device_id"))
