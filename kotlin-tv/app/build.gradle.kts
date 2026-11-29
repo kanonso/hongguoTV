@@ -29,6 +29,11 @@ val buildOpenHongguo16kb = tasks.register<Exec>("buildOpenHongguo16kb") {
 }
 val openHongguoAarDependency = files(openHongguoAar).builtBy(buildOpenHongguo16kb)
 
+// Make local assemble/test tasks build the pinned 16KB AAR before Android variants configure.
+tasks.configureEach {
+    if (name == "preBuild") dependsOn(buildOpenHongguo16kb)
+}
+
 val signingProperties =
     Properties().apply {
         val config = rootProject.file("keystore.properties")
@@ -67,6 +72,7 @@ android {
         unitTests.all {
             // API 21/22 cases run in the compatibility build; the platform APK cannot install there.
             if (!legacyAudio) it.systemProperty("robolectric.enabledSdks", (23..36).joinToString(","))
+            it.systemProperty("robolectric.dependency.repo.id", "google-maven-central")
             it.systemProperty(
                 "robolectric.dependency.repo.url",
                 "https://maven-central.storage-download.googleapis.com/maven2/",

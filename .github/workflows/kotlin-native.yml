@@ -26,6 +26,8 @@ jobs:
         with:
           packages: platform-tools
       - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.1.12297006'
+      - name: Build and verify OpenHongguo 16KB AAR before APK builds
+        run: ./kotlin-tv/gradlew -p kotlin-tv :app:buildOpenHongguo16kb --console=plain
       - name: Unit tests, Android lint, and installable development APK
         run: |
           for legacy in true false; do

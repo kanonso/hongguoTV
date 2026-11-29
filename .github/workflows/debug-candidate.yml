@@ -35,6 +35,8 @@ jobs:
           packages: platform-tools
       - name: Install pinned Android SDK components
         run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.1.12297006'
+      - name: Build and verify OpenHongguo 16KB AAR before APK builds
+        run: ./kotlin-tv/gradlew -p kotlin-tv :app:buildOpenHongguo16kb --console=plain
       - name: Run offline release-contract tests
         run: python3 -m unittest discover -s kotlin-tv/tools -p 'test_*.py'
       - name: Test and build both Android TV debug variants
