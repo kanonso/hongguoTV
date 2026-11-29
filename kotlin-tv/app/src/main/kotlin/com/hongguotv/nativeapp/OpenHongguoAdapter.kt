@@ -10,7 +10,6 @@ import dev.openhongguo.ClientOptions
 import dev.openhongguo.DiscoverOptions
 import dev.openhongguo.SeriesSummary as OpenHongguoSeriesSummary
 import dev.openhongguo.OpenhongguoClient
-import SeriesDetail
 import dev.openhongguo.SearchOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
