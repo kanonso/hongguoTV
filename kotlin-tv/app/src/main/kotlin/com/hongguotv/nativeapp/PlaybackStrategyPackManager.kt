@@ -386,7 +386,7 @@ internal class PlaybackStrategyPackManager(context: Context) {
         private const val MAX_ROUTE_FIELDS = 40
         private const val MAX_VALUE_LENGTH = 256
         private val ROUTE_IDS = setOf("preload_current", "video_tab", "video_detail", "app_search", "player_b", "player_a", "model_0", "model_1", "legacy")
-        private val AUTH_MODES = setOf("v5", "player", "none")
+        private val AUTH_MODES = setOf("v5", "app-search", "player", "none")
         private val SAFE_HEADERS = setOf("user-agent", "accept")
         private val PROTECTED_QUERY_FIELDS = setOf("iid", "cdid", "device_id", "ts", "_rticket")
     }
