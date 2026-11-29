@@ -673,8 +673,9 @@ constructor(
     // are not considered complete: website indexing can expose seasons absent from the TV tab.
     fun search(keyword: String, page: Int = 1, type: ContentType = ContentType.SHORT): CatalogPage {
         require(keyword.isNotBlank() && keyword.length <= 80 && page in 1..100)
-        // Both sources are filtered by the requested content type before merging; a missing
-        // signed App search route must not silently invoke the retired fixed-signature endpoint.
+        // Motion comics retain their dedicated App tab and cursor contract. Do not merge them
+        // with the public short-drama search endpoint.
+        if (type == ContentType.COMIC) return appSearch(keyword, page, type)
         var appPage: CatalogPage? = null
         var appFailure: Exception? = null
         var websitePage: CatalogPage? = null
