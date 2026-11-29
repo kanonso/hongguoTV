@@ -110,11 +110,52 @@ class SearchPayloadTest {
         assertEquals(1, merged.count { it.id == "1" })
     }
 
-    @Test fun repositorySearchQueriesAndMergesAppAndWebsiteOnTheSamePage() {
-        val requests = mutableListOf<String>()
+    private fun signedAppSearchPolicy(): PlaybackStrategyPolicy = PlaybackStrategyPolicy(
+        revision = 2,
+        keyId = "test",
+        issuedAt = "2026-11-29T00:00:00Z",
+        expiresAt = null,
+        routes = listOf(
+            PlaybackStrategyRoute(
+                id = "app_search",
+                enabled = true,
+                order = 10,
+                auth = "v5",
+                url = "https://api5-normal-sinfonlinea.fqnovel.com/reading/bookapi/search/tab/v",
+                values = mapOf(
+                    "aid" to "8662",
+                    "app_name" to "novelread",
+                    "version_code" to "74532",
+                    "version_name" to "7.4.5.32",
+                    "update_version_code" to "74532",
+                    "manifest_version_code" to "74532",
+                    "os" to "android",
+                    "ssmix" to "a",
+                    "channel" to "update_64",
+                    "device_platform" to "android",
+                    "device_type" to "25053RT47C",
+                    "device_brand" to "Redmi",
+                    "os_version" to "16",
+                    "os_api" to "36",
+                    "ac" to "wifi",
+                    "language" to "zh",
+                    "host_abi" to "arm64-v8a",
+                ),
+                body = emptyMap(),
+                headers = mapOf(
+                    "user-agent" to "com.phoenix.read/74532 (Android 16)",
+                    "accept" to "application/json",
+                ),
+                field21 = 312,
+            ),
+        ),
+    )
+
+    @Test fun repositorySearchUsesOnlySignedDynamicAppRouteThenPublicWebsite() {
+        val requests = mutableListOf<okhttp3.Request>()
         val http = OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
-            requests += request.url.encodedPath
+            requests += request
             val response = when (request.url.encodedPath) {
                 "/reading/bookapi/search/tab/v" -> """
                     {"code":0,"search_tabs":[{"tab_type":11,"has_more":false,"data":[
@@ -131,9 +172,40 @@ class SearchPayloadTest {
             okhttp3.Response.Builder().request(request).protocol(okhttp3.Protocol.HTTP_1_1)
                 .code(200).message("OK").body(okhttp3.ResponseBody.create(null, response.trimIndent())).build()
         }.build()
-        val page = ContentRepository(http).search("大佬，你该出手了第五季", type = ContentType.SHORT)
+        val repository = ContentRepository(
+            http,
+            playbackSession = PlaybackDeviceSession {
+                DeviceRegister.Registered("1234567890123456789", "2234567890123456789")
+            },
+            playbackStrategy = { signedAppSearchPolicy() },
+        )
+        val page = repository.search("大佬，你该出手了第五季", type = ContentType.SHORT)
         assertEquals(listOf("700001", "700002"), page.items.map { it.id })
-        assertEquals(listOf("/reading/bookapi/search/tab/v", "/api/search/result"), requests)
+        assertEquals(
+            listOf("/reading/bookapi/search/tab/v", "/api/search/result"),
+            requests.map { it.url.encodedPath },
+        )
+        assertEquals("GET", requests.first().method)
+        assertEquals("com.phoenix.read/74532 (Android 16)", requests.first().header("user-agent"))
+        assertNotNull(requests.first().header("x-medusa"))
+        assertNotNull(requests.first().header("x-helios"))
+    }
+
+    @Test fun missingSignedAppSearchRouteFallsBackToPublicWebsiteWithoutLegacySigner() {
+        val requests = mutableListOf<String>()
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            requests += request.url.encodedPath
+            if (request.url.encodedPath != "/api/search/result") {
+                error("Retired fixed-signature App search must not be called")
+            }
+            okhttp3.Response.Builder().request(request).protocol(okhttp3.Protocol.HTTP_1_1)
+                .code(200).message("OK").body(okhttp3.ResponseBody.create(null,
+                    """{"pageNum":1,"hasMore":false,"searchList":[{"video_data":{"series_id":"700001","series_title":"测试短剧","genre":"203"}}]}""")).build()
+        }.build()
+        val page = ContentRepository(http).search("测试短剧", type = ContentType.SHORT)
+        assertEquals(listOf("700001"), page.items.map { it.id })
+        assertEquals(listOf("/api/search/result"), requests)
     }
 
     @Test fun publicMp4FallbackAcceptsOnlyExpectedHttpsMediaAndNoContentKey() {
