@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.hongguotv.core
 
-/** HTTP status from a media Range request; exposed so the source ladder can retry codec 415s. */
-class RemoteVideoRangeException(
-    val statusCode: Int,
-    val retryable: Boolean,
-) : IOException("视频服务器不支持分段读取（HTTP $statusCode）")
-
 // 远程视频资源处理：管理播放数据读取与资源关闭。
 
 import java.io.Closeable
@@ -19,6 +13,12 @@ import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+
+/** HTTP status from a media Range request; exposed so the source ladder can retry codec 415s. */
+class RemoteVideoRangeException(
+    val statusCode: Int,
+    val retryable: Boolean,
+) : IOException("视频服务器不支持分段读取（HTTP $statusCode）")
 
 /** One playback stream. No listening socket or local HTTP service. */
 class RemoteVideo(private val http: OkHttpClient, info: StreamInfo) : Closeable {
@@ -53,9 +53,6 @@ class RemoteVideo(private val http: OkHttpClient, info: StreamInfo) : Closeable 
 
     @Volatile private lateinit var prepared: MediaCrypto.Prepared
     @Volatile private var prefix = byteArrayOf()
-
-    private class RangeHttpFailure(code: Int, val retryable: Boolean) :
-        IOException("视频服务器不支持分段读取（HTTP $code）")
 
     private fun newCall(url: String, start: Long, end: Long): Call {
         if (closed) throw IOException("播放请求已取消")
