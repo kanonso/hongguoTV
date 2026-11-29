@@ -56,10 +56,13 @@ internal class HongguoWebSdkSettings(context: Context) {
     @Synchronized
     fun clear() {
         check(prefs.edit().clear().commit()) { "清除 SDK helper 設定失敗" }
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        listOf(keyAlias, "$keyAlias.rsa").forEach { alias ->
-            if (store.containsAlias(alias)) store.deleteEntry(alias)
-        }
+        runCatching { KeyStore.getInstance("AndroidKeyStore").apply { load(null) } }
+            .getOrNull()
+            ?.let { store ->
+                listOf(keyAlias, "$keyAlias.rsa").forEach { alias ->
+                    if (store.containsAlias(alias)) store.deleteEntry(alias)
+                }
+            }
         check(secretPrefs.edit().clear().commit()) { "清除 SDK helper 口令失敗" }
     }
 
