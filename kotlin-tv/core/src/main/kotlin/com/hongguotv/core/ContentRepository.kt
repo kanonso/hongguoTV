@@ -315,13 +315,13 @@ constructor(
             }.toByteArray()
         }
         val query = Signer.encode(values + ("_rticket" to now.toString()))
+        val signingProfile = profile + route.values
+            .filterKeys { it in profile.keys }
+            .mapValues { it.value.toString() }
         val requestHeaders = linkedMapOf<String, String>()
         route.applyHeaders(requestHeaders)
         val builder = when (route.auth) {
             "v5" -> {
-                val signingProfile = profile + route.values
-                    .filterKeys { it in profile.keys }
-                    .mapValues { it.value.toString() }
                 val signed = MobilePlayback.signer.signWithField21(
                     "$url?$query",
                     body ?: ByteArray(0),
@@ -332,6 +332,15 @@ constructor(
                     .header("User-Agent", requestHeaders["User-Agent"] ?: "okhttp/4.12.0")
                     .header("Accept", requestHeaders["Accept"] ?: "application/json")
                     .apply { signed.headers.forEach { (key, value) -> header(key, value) } }
+            }
+            "app-search" -> {
+                if (body != null) throw IOException("app_search 不允許附帶請求 body")
+                val signed = signer.sign(url, values, identity = signingProfile)
+                val headers = signed.headers.toMutableMap()
+                route.applyHeaders(headers)
+                Request.Builder().url(signed.url).apply {
+                    headers.forEach { (key, value) -> header(key, value) }
+                }
             }
             "player" -> {
                 val signingHeaders = PlayerSignature().headers(
@@ -775,7 +784,8 @@ constructor(
             "aid", "app_name", "version_code", "version_name", "update_version_code",
             "manifest_version_code", "os", "ssmix", "channel", "device_platform",
             "device_type", "device_brand", "os_version", "os_api", "ac", "language",
-            "host_abi",
+            "host_abi", "resolution", "dpi", "dragon_device_type", "pv_player",
+            "compliance_status", "need_personal_recommend", "player_so_load", "is_android_pad_screen",
         )
         val missingFields = requiredDeviceFields - route.values.keys
         if (missingFields.isNotEmpty()) {
@@ -791,8 +801,8 @@ constructor(
         if (route.headers["user-agent"].isNullOrBlank() || route.headers["accept"].isNullOrBlank()) {
             throw IOException("app_search 策略缺少官方 User-Agent／Accept")
         }
-        if (route.auth != "v5" || route.field21 == null) {
-            throw IOException("app_search 目前只接受帶 field21 的官方 V5 簽名族")
+        if (route.auth != "app-search" || route.field21 != null) {
+            throw IOException("app_search 必須使用官方搜尋簽名族，不能套用播放 V5")
         }
 
         val cursor = synchronized(searchCursors) {
