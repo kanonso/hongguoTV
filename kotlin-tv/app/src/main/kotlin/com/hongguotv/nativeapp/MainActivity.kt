@@ -3354,20 +3354,29 @@ class MainActivity : Activity() {
         message(body, "正在加载剧集…")
         work(
             {
-                if (series.source == "openhongguo") {
-                    val rows = openHongguoAdapter.listPlayableEpisodes(series.id)
-                    Detail(series, rows.map { it.second }, episodeSource = "openhongguo")
-                } else {
-                    try {
-                        repository.detail(series.id)
-                    } catch (primaryFailure: Exception) {
-                        if (series.source != "hongguo" || primaryFailure is InterruptedException || Thread.currentThread().isInterrupted)
-                            throw primaryFailure
-                        val expectedCount = OpenHongguoDirectoryPolicy.expectedCountFromBadge(series.badge)
-                            ?: throw primaryFailure
-                        val fallbackEpisodes = openHongguoAdapter.listCompleteEpisodeDirectoryBySeriesId(series.id, expectedCount)
-                        Detail(series, fallbackEpisodes.map { it.second }, episodeSource = "openhongguo")
+                when (series.source) {
+                    "openhongguo" -> {
+                        val rows = openHongguoAdapter.listPlayableEpisodes(series.id)
+                        Detail(series, rows.map { it.second }, episodeSource = "openhongguo")
                     }
+                    "hongguo" -> {
+                        val expectedCount = OpenHongguoDirectoryPolicy.expectedCountFromBadge(series.badge)
+                            ?: throw IOException("红果卡片没有可验证的总集数，不能安全切换分集来源")
+                        val community = runCatching {
+                            openHongguoAdapter.listCompleteEpisodeDirectoryBySeriesId(series.id, expectedCount)
+                        }
+                        if (community.isSuccess) {
+                            Detail(series, community.getOrThrow().map { it.second }, episodeSource = "openhongguo")
+                        } else {
+                            try {
+                                repository.detail(series.id)
+                            } catch (officialFailure: Exception) {
+                                officialFailure.addSuppressed(community.exceptionOrNull() ?: IOException("OpenHongguo 目录备援失败"))
+                                throw officialFailure
+                            }
+                        }
+                    }
+                    else -> repository.detail(series.id)
                 }
             },
             { result ->
