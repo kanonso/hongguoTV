@@ -38,11 +38,12 @@ class HongguoWebSdkHelperTest {
         assertEquals(listOf("sdk", "sdk", "sdk", "sdk", "sdk"), rows.map { it.source })
         assertEquals("h264", rows.last().codec)
         assertTrue(rows.last().url.contains("q=compat"))
+        assertTrue(rows.all { it.authorization == "Bearer tv token&secret" })
 
         val parsed = rows.first().url.toHttpUrlOrNull()!!
         assertEquals("/api/stream/123456789012345", parsed.encodedPath)
         assertEquals("720p", parsed.queryParameter("q"))
-        assertEquals("tv token&secret", parsed.queryParameter("at"))
+        assertNull(parsed.queryParameter("at"))
         assertFalse(rows.any { it.url.contains("tv token") })
     }
 
@@ -57,6 +58,7 @@ class HongguoWebSdkHelperTest {
         assertEquals(listOf(480, 360, 360), ladder.renditions.map { it.quality })
         assertTrue(ladder.renditions.first().url.startsWith("https://nas.example.test:9443/hg/api/stream/"))
         assertTrue(ladder.renditions.none { it.url.contains("at=") })
+        assertTrue(ladder.renditions.all { it.authorization == null })
         assertEquals("compat", ladder.renditions.last().url.toHttpUrlOrNull()!!.queryParameter("q"))
     }
 
