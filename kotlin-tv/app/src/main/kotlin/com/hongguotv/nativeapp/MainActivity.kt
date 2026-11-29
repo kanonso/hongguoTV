@@ -6,10 +6,12 @@ package com.hongguotv.nativeapp
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.ConnectivityManager
+import android.provider.DocumentsContract
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Build
@@ -31,6 +33,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 import kotlin.math.roundToInt
+
+private const val DOWNLOAD_DIRECTORY_REQUEST_CODE = 0xD017
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class MainActivity : Activity() {
@@ -2669,13 +2673,18 @@ class MainActivity : Activity() {
                     }
                 }
                 6 -> {
-                    content.addView(text("下载文件保存在应用私有目录。可在剧集详情加入单集或整剧队列；下载期间保持应用运行。", 14f, muted).apply {
+                    content.addView(text("下載續傳暫存仍放在應用私有空間；完成的 MP4 會複製到你選擇的資料夾。HLS 離線快取仍由應用管理。", 14f, muted).apply {
                         setPadding(0, 0, 0, dp(12))
                     })
-                    setting("打开下载管理") { showDownloadManager() }
-                    setting("查看下载目录位置") {
-                        tvTools.info("下载目录", java.io.File(filesDir, "downloads").absolutePath, content)
+                    setting("選擇 MP4 下載位置") { chooseDownloadDirectory() }
+                    setting("恢復應用私有下載位置") {
+                        downloadManager.setDownloadDirectory(null)
+                        Toast.makeText(this, "已恢復應用私有下載位置", Toast.LENGTH_SHORT).show()
                     }
+                    setting("查看目前下載目錄") {
+                        tvTools.info("下載目錄", downloadManager.downloadDirectoryInfo(), content)
+                    }
+                    setting("打開下載管理") { showDownloadManager() }
                 }
                 4 -> {
                     lateinit var about: TextView
@@ -2730,6 +2739,18 @@ class MainActivity : Activity() {
         render(settingsGroup)
         parent.addView(text("↑↓ 选择  ·  → 进入选项  ·  ← 返回分类  ·  返回：分类 / 顶部导航", 12f, Color.rgb(112, 122, 140)).apply { setPadding(0, dp(12), 0, 0) })
         settingsRows.getOrNull(settingsPositions[settingsGroup].coerceAtMost(settingsRows.lastIndex))?.requestFocus()
+    }
+
+    private fun chooseDownloadDirectory() {
+        val picker = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                downloadManager.downloadDirectoryUri()?.let { putExtra(DocumentsContract.EXTRA_INITIAL_URI, it) }
+            }
+        }
+        runCatching { startActivityForResult(picker, DOWNLOAD_DIRECTORY_REQUEST_CODE) }
+            .onFailure { tvTools.info("選擇下載目錄失敗", "此裝置沒有可用的系統資料夾選擇器。", root) }
     }
 
     private fun playDownloadedTask(task: TvDownloadTask) {
@@ -5955,6 +5976,21 @@ class MainActivity : Activity() {
             }
             "detail" -> if (detail != null) showDetail(false)
             else -> showCatalog()
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != DOWNLOAD_DIRECTORY_REQUEST_CODE || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        try {
+            if ((flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == 0) throw java.io.IOException("系統未授予資料夾寫入權限")
+            contentResolver.takePersistableUriPermission(uri, flags)
+            downloadManager.setDownloadDirectory(uri)
+            Toast.makeText(this, "下載位置已保存；之後完成的 MP4 會複製到該資料夾。", Toast.LENGTH_LONG).show()
+        } catch (failure: Exception) {
+            tvTools.info("無法保存下載位置", failure.message ?: "系統沒有授予持久寫入權限。", root)
         }
     }
 
