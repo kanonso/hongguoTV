@@ -1078,7 +1078,7 @@ constructor(
 
     /** org.json may coerce a 64-bit video ID to Double; quote these ID fields before parsing. */
     private fun preserveExactEpisodeIds(raw: String): String {
-        val idFields = Regex("""("(?:series_id|vid)"\\s*:\\s*)(\\d+)(?=\\s*[,}])""")
+        val idFields = Regex("""("(?:series_id|vid)"\s*:\s*)(\d+)(?=\s*[,}])""")
         return idFields.replace(raw) { match ->
             match.groupValues[1] + "\"" + match.groupValues[2] + "\""
         }
