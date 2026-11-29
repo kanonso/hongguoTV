@@ -54,14 +54,15 @@ class RemoteVideo(private val http: OkHttpClient, info: StreamInfo) : Closeable 
     private fun newCall(url: String, start: Long, end: Long): Call {
         if (closed) throw IOException("播放请求已取消")
         require(start >= 0 && end >= start && end - start < 8 * 1024 * 1024)
-        val request =
+        val requestBuilder =
             Request.Builder()
                 .url(url)
                 .header("User-Agent", VendorConstants.VIDEO_UA)
                 .header("Referer", "https://novel.snssdk.com/")
                 .header("Range", "bytes=$start-$end")
                 .header("Accept-Encoding", "identity")
-                .build()
+        info.authorization?.takeIf { it.isNotBlank() }?.let { requestBuilder.header("Authorization", it) }
+        val request = requestBuilder.build()
         val call = http.newCall(request)
         synchronized(calls) {
             if (closed) throw IOException("播放请求已取消")
