@@ -121,7 +121,10 @@ data class StreamInfo(
     val backupUrl: String? = null,
     val source: String = "app",
     val authorization: String? = null,
-)
+) {
+    override fun toString(): String =
+        "StreamInfo(url=$url, quality=$quality, source=$source, authorization=${authorization?.let { "<redacted>" } ?: "null"})"
+}
 
 /** One playable rendition; width/height are the coded dimensions when the API reports them. */
 data class Rendition(
@@ -135,6 +138,9 @@ data class Rendition(
     val source: String = "app",
     val authorization: String? = null,
 ) {
+    override fun toString(): String =
+        "Rendition(quality=$quality, codec=$codec, width=$width, height=$height, url=$url, source=$source, authorization=${authorization?.let { "<redacted>" } ?: "null"})"
+
     fun toStreamInfo() = StreamInfo(url, key, if (quality > 0) "${quality}P" else "自动", backupUrl, source, authorization)
 }
 
