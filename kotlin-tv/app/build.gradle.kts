@@ -54,8 +54,8 @@ android {
         if (!legacyAudio) minSdk = 23
         buildConfigField("boolean", "LEGACY_AUDIO", legacyAudio.toString())
         targetSdk = 36
-        versionCode = System.getenv("HONGGUOTV_VERSION_CODE")?.toInt() ?: 41
-        versionName = System.getenv("HONGGUOTV_VERSION_NAME") ?: "0.16.20"
+        versionCode = System.getenv("HONGGUOTV_VERSION_CODE")?.toInt() ?: 43
+        versionName = System.getenv("HONGGUOTV_VERSION_NAME") ?: "0.16.22"
     }
     // Publish explicit ARM installer choices plus a universal updater fallback.
     splits {
@@ -90,7 +90,7 @@ android {
     buildTypes {
         getByName("debug") {
             applicationIdSuffix = ".debug"
-            versionNameSuffix = "-debug.20261114"
+            versionNameSuffix = "-debug.20261129"
             manifestPlaceholders["appLabel"] = "hongguoTV"
         }
         getByName("release") {
@@ -119,6 +119,7 @@ dependencies {
         exclude(group = "org.robolectric", module = "nativeruntime-dist-compat")
     }
     implementation("androidx.core:core:1.8.0")
+    implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("com.google.zxing:core:3.5.3")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
