@@ -3365,7 +3365,7 @@ class MainActivity : Activity() {
                             throw primaryFailure
                         val expectedCount = OpenHongguoDirectoryPolicy.expectedCountFromBadge(series.badge)
                             ?: throw primaryFailure
-                        val fallbackEpisodes = openHongguoAdapter.listCompleteEpisodeDirectoryBySeriesTitle(series.title, expectedCount)
+                        val fallbackEpisodes = openHongguoAdapter.listCompleteEpisodeDirectoryBySeriesId(series.id, expectedCount)
                         Detail(series, fallbackEpisodes.map { it.second }, episodeSource = "openhongguo")
                     }
                 }
@@ -3970,7 +3970,7 @@ class MainActivity : Activity() {
                             else playbackSourceSettings.enabled(),
                             openHongguoLadder = {
                                 if (data.episodeSource == "openhongguo") openHongguoAdapter.resolvePlayback(requestedId)
-                                else openHongguoAdapter.resolvePlaybackBySeriesTitle(data.series.title, selectedIndex + 1, data.episodes.size)
+                                else openHongguoAdapter.resolvePlaybackBySeriesId(data.series.id, selectedIndex + 1, data.episodes.size)
                             },
                         ) {
                             it == null || CodecCapabilities.supports(it)
