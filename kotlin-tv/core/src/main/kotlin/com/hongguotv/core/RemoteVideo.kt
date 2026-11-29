@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.hongguotv.core
 
+/** HTTP status from a media Range request; exposed so the source ladder can retry codec 415s. */
+internal class RemoteVideoRangeException(
+    val statusCode: Int,
+    val retryable: Boolean,
+) : IOException("视频服务器不支持分段读取（HTTP $statusCode）")
+
 // 远程视频资源处理：管理播放数据读取与资源关闭。
 
 import java.io.Closeable
@@ -74,7 +80,7 @@ class RemoteVideo(private val http: OkHttpClient, info: StreamInfo) : Closeable 
     private fun rangeSize(response: Response, start: Long, end: Long, expectedTotal: Long): Pair<Int, Long> {
         if (response.code != 206) {
             val retryable = response.code in 500..599 && response.header("Retry-After").isNullOrBlank()
-            throw RangeHttpFailure(response.code, retryable)
+            throw RemoteVideoRangeException(response.code, retryable)
         }
         val match =
             Regex("bytes (\\d+)-(\\d+)/(\\d+)")
@@ -137,7 +143,7 @@ class RemoteVideo(private val http: OkHttpClient, info: StreamInfo) : Closeable 
 
     private fun <T> tryBackup(failedUrl: String, failure: IOException, open: (String) -> T): T {
         val retryable = when (failure) {
-            is RangeHttpFailure -> failure.retryable
+            is RemoteVideoRangeException -> failure.retryable
             is SocketTimeoutException -> true
             is InterruptedIOException -> failure.message == "timeout" || failure.message == "deadline reached"
             else -> false
