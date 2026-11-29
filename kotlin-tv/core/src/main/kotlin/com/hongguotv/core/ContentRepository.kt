@@ -777,11 +777,18 @@ constructor(
         if (missingFields.isNotEmpty()) {
             throw IOException("app_search 策略缺少官方设备字段：" + missingFields.sorted().joinToString(","))
         }
+        val cursorFields = setOf(
+            "query", "count", "offset", "tab_type", "bookshelf_search_plan",
+            "use_correct", "user_is_login", "search_id", "passback",
+        )
+        if (route.values.keys.any { it in cursorFields }) {
+            throw IOException("app_search 策略不得覆写搜尋關鍵字或分頁游標欄位")
+        }
         if (route.headers["user-agent"].isNullOrBlank() || route.headers["accept"].isNullOrBlank()) {
             throw IOException("app_search 策略缺少官方 User-Agent／Accept")
         }
-        if (route.auth != "v5") {
-            throw IOException("app_search 目前只接受已验证的官方 V5 签名族")
+        if (route.auth != "v5" || route.field21 == null) {
+            throw IOException("app_search 目前只接受帶 field21 的官方 V5 簽名族")
         }
 
         val cursor = synchronized(searchCursors) {
