@@ -1004,26 +1004,24 @@ constructor(
         RequestScope.withDeadline(System.nanoTime() + TimeUnit.SECONDS.toNanos(15)) {
             val route = strategyRoute("video_detail")
                 ?: throw IOException("当前签名策略包尚未提供 video_detail 官方入口")
-            val identity = playbackSession.profile(http)
-            val values = linkedMapOf(
-                "aid" to "8662",
-                "app_name" to "novelread",
-                "version_code" to "74532",
-                "version_name" to "7.4.5.32",
-                "update_version_code" to "74532",
-                "manifest_version_code" to "74532",
-                "os" to "android",
-                "ssmix" to "a",
-                "channel" to "update_64",
-                "device_platform" to "android",
-                "device_type" to "25053RT47C",
-                "device_brand" to "Redmi",
-                "os_version" to "16",
-                "os_api" to "36",
-                "ac" to "wifi",
-                "language" to "zh",
-                "host_abi" to "arm64-v8a",
+            val routeUrl = route.url
+                ?: throw IOException("video_detail 策略缺少官方请求入口 URL")
+            val requiredQueryFields = setOf(
+                "aid", "app_name", "version_code", "version_name", "update_version_code",
+                "manifest_version_code", "os", "ssmix", "channel", "device_platform",
+                "device_type", "device_brand", "os_version", "os_api", "ac", "language", "host_abi",
             )
+            val missingFields = requiredQueryFields - route.values.keys
+            if (missingFields.isNotEmpty()) {
+                throw IOException("video_detail 策略缺少官方请求字段：${missingFields.sorted().joinToString(",")}")
+            }
+            if (route.headers["user-agent"].isNullOrBlank() || route.headers["accept"].isNullOrBlank()) {
+                throw IOException("video_detail 策略缺少官方 User-Agent／Accept")
+            }
+            if (route.auth == "v5" && route.field21 == null) {
+                throw IOException("video_detail V5 策略缺少 field21")
+            }
+            val identity = playbackSession.profile(http)
             val payload = JSONObject()
                 .put("series_id", seriesId)
                 .put(
@@ -1039,9 +1037,9 @@ constructor(
                 )
             val request = strategyRequest(
                 route,
-                "https://api5-normal-sinfonlineb.fqnovel.com/novel/player/video_detail/v1/",
+                routeUrl,
                 identity,
-                values,
+                emptyMap(),
                 payload.toString().toByteArray(Charsets.UTF_8),
             )
             val transport = http.newBuilder()
