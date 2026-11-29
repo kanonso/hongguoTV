@@ -3,6 +3,7 @@ package com.hongguotv.nativeapp
 
 import android.content.Context
 import android.net.Uri
+import android.os.Process
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
@@ -180,7 +181,10 @@ internal class HlsOfflineStore(context: Context) {
         NoOpCacheEvictor(),
         database,
     )
-    private val segmentExecutor = Executors.newFixedThreadPool(3)
+    private val segmentExecutor = Executors.newFixedThreadPool(3) { runnable ->
+        Thread({ Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND); runnable.run() },
+            "hongguo-hls-worker").apply { isDaemon = true }
+    }
     private val playlistClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)

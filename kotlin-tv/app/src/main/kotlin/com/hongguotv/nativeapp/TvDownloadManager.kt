@@ -2,6 +2,9 @@
 package com.hongguotv.nativeapp
 
 import android.content.Context
+import android.net.Uri
+import android.os.Process
+import androidx.documentfile.provider.DocumentFile
 import androidx.media3.common.util.UnstableApi
 import com.hongguotv.core.RemoteVideo
 import org.json.JSONArray
@@ -44,6 +47,8 @@ internal data class TvDownloadTask(
     val error: String = "",
     val fingerprint: String = "",
     val seriesKey: String = "",
+    val destinationUri: String = "",
+    val exportedUri: String = "",
 ) {
     val progress: Int get() = if (total <= 0) 0 else ((bytes * 100L) / total).toInt().coerceIn(0, 100)
 }
@@ -66,7 +71,10 @@ internal class TvDownloadManager(
     private val app = context.applicationContext
     private val directory = File(app.filesDir, "downloads").apply { mkdirs() }
     private val preferences = app.getSharedPreferences("tv-download-queue", Context.MODE_PRIVATE)
-    private val executor = Executors.newFixedThreadPool(3)
+    private val executor = Executors.newFixedThreadPool(3) { runnable ->
+        Thread({ Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND); runnable.run() },
+            "hongguo-download-worker").apply { isDaemon = true }
+    }
     private val lock = Any()
     private var maxConcurrentDownloads = preferences.getInt("max_concurrent_downloads", 1).coerceIn(1, 3)
     private val runningTasks = mutableSetOf<String>()
@@ -103,6 +111,26 @@ internal class TvDownloadManager(
 
     fun maxConcurrentDownloads(): Int = synchronized(lock) { maxConcurrentDownloads }
 
+    fun downloadDirectoryUri(): Uri? = preferences.getString("download_directory_uri", null)?.let(Uri::parse)
+
+    fun downloadDirectoryInfo(): String {
+        val uri = downloadDirectoryUri() ?: return "應用私有下載目錄：${directory.absolutePath}\\n完成的 MP4 會複製到所選資料夾。"
+        val folder = runCatching { DocumentFile.fromTreeUri(app, uri) }.getOrNull()
+        return "已選擇：${folder?.name ?: "外部資料夾"}\\n完成的 MP4 會複製到該位置；續傳暫存及 HLS 離線快取仍保留在應用私有目錄。"
+    }
+
+    fun setDownloadDirectory(uri: Uri?) {
+        if (uri == null) {
+            preferences.edit().remove("download_directory_uri").apply()
+            return
+        }
+        val folder = DocumentFile.fromTreeUri(app, uri) ?: throw IOException("無法讀取所選下載資料夾")
+        if (!folder.isDirectory || !folder.canWrite()) throw IOException("所選資料夾沒有寫入權限")
+        preferences.edit().putString("download_directory_uri", uri.toString()).apply()
+    }
+
+    private fun selectedDestinationUri(): String = preferences.getString("download_directory_uri", "").orEmpty()
+
     fun setMaxConcurrentDownloads(value: Int) {
         synchronized(lock) {
             maxConcurrentDownloads = value.coerceIn(1, 3)
@@ -133,7 +161,7 @@ internal class TvDownloadManager(
                 id, seriesId, seriesTitle, episodeId, episodeNumber,
                 episodeCount = episodeCount, maxQuality = maxQuality.coerceAtLeast(1),
                 source = source, status = TvDownloadStatus.PENDING, filePath = target.absolutePath,
-                seriesKey = seriesKey,
+                seriesKey = seriesKey, destinationUri = selectedDestinationUri(),
             )
             persistLocked()
         }
@@ -163,7 +191,7 @@ internal class TvDownloadManager(
                     id, seriesId, seriesTitle, episodeId, number,
                     episodeCount = episodeCount, maxQuality = maxQuality.coerceAtLeast(1),
                     source = source, status = TvDownloadStatus.PENDING, filePath = target.absolutePath,
-                    seriesKey = seriesKey,
+                    seriesKey = seriesKey, destinationUri = selectedDestinationUri(),
                 )
             }
             persistLocked()
@@ -285,6 +313,9 @@ internal class TvDownloadManager(
                 hlsStore.remove(id)
             } else if (deleteFile) {
                 File(task.filePath).delete()
+                task.exportedUri.takeIf { it.isNotBlank() }?.let { raw ->
+                    runCatching { DocumentFile.fromSingleUri(app, Uri.parse(raw))?.delete() }
+                }
             }
             File(task.filePath + ".part").delete()
             tasks.remove(id)
@@ -438,7 +469,12 @@ internal class TvDownloadManager(
             ensureRunning(id)
             if (target.exists() && !target.delete()) throw IOException("无法替换已有下载文件")
             if (!part.renameTo(target)) throw IOException("下载完成，但无法保存最终文件")
-            update(id) { it.copy(status = TvDownloadStatus.COMPLETED, bytes = total, total = total, error = "") }
+            val exported = exportCompletedFile(task, target)
+            ensureRunning(id)
+            update(id) {
+                it.copy(status = TvDownloadStatus.COMPLETED, bytes = total, total = total,
+                    exportedUri = exported.first, error = exported.second)
+            }
         } catch (failure: Exception) {
             val current = synchronized(lock) { tasks[id] }
             val partial = if (current?.mediaFormat == "hls") hlsStore.downloadedBytes(id)
@@ -461,6 +497,48 @@ internal class TvDownloadManager(
             if (synchronized(lock) { tasks[id]?.status == TvDownloadStatus.CANCELLED }) {
                 runCatching { hlsStore.remove(id) }
             }
+        }
+    }
+
+    /** Export a finished MP4 to the selected SAF folder; internal staging remains resumable. */
+    private fun exportCompletedFile(task: TvDownloadTask, source: File): Pair<String, String> {
+        if (task.destinationUri.isBlank()) return "" to ""
+        var created: DocumentFile? = null
+        return try {
+            val root = DocumentFile.fromTreeUri(app, Uri.parse(task.destinationUri))
+                ?: throw IOException("所選下載目錄已失效")
+            if (!root.isDirectory || !root.canWrite()) throw IOException("所選下載目錄不可寫入")
+            val safeTitle = task.seriesTitle.replace(Regex("[^\\\\p{L}\\\\p{N}._ -]"), "_")
+                .trim().take(48).ifBlank { "短劇" }
+            val folder = root.findFile(safeTitle)?.takeIf { it.isDirectory }
+                ?: root.createDirectory(safeTitle)
+                ?: throw IOException("無法建立短劇子資料夾")
+            val baseName = "${safeTitle}_第${task.episodeNumber}集.mp4"
+            val name = if (folder.findFile(baseName) == null) baseName
+                else "${safeTitle}_第${task.episodeNumber}集_${task.id.take(8)}.mp4"
+            created = folder.createFile("video/mp4", name) ?: throw IOException("無法建立 MP4 檔案")
+            val output = app.contentResolver.openOutputStream(created!!.uri, "w")
+                ?: throw IOException("無法開啟目標檔案")
+            var copied = 0L
+            source.inputStream().buffered().use { input ->
+                output.buffered().use { sink ->
+                    val buffer = ByteArray(256 * 1024)
+                    while (true) {
+                        ensureRunning(task.id)
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        sink.write(buffer, 0, count)
+                        copied += count
+                    }
+                    sink.flush()
+                }
+            }
+            if (copied != source.length()) throw IOException("複製後的檔案大小不一致")
+            created!!.uri.toString() to ""
+        } catch (failure: Exception) {
+            created?.let { runCatching { it.delete() } }
+            if (synchronized(lock) { tasks[task.id]?.status } != TvDownloadStatus.DOWNLOADING) throw failure
+            "" to "下載已完成，但複製至所選資料夾失敗：${safeFailure(failure)}（原檔仍保留在應用私有目錄）"
         }
     }
 
@@ -598,6 +676,7 @@ internal class TvDownloadManager(
         put("source", task.source); put("seriesKey", task.seriesKey); put("status", task.status.name); put("bytes", task.bytes); put("total", task.total)
         put("filePath", task.filePath); put("error", task.error); put("fingerprint", task.fingerprint)
         put("mediaFormat", task.mediaFormat); put("mediaUri", task.mediaUri)
+        put("destinationUri", task.destinationUri); put("exportedUri", task.exportedUri)
     }
 
     private fun decode(row: JSONObject): TvDownloadTask? = runCatching {
@@ -617,6 +696,8 @@ internal class TvDownloadManager(
             fingerprint = row.optString("fingerprint"),
             mediaFormat = row.optString("mediaFormat", "progressive"),
             mediaUri = row.optString("mediaUri"),
+            destinationUri = row.optString("destinationUri"),
+            exportedUri = row.optString("exportedUri"),
         )
     }.getOrNull()
 
