@@ -682,9 +682,27 @@ constructor(
     // are not considered complete: website indexing can expose seasons absent from the TV tab.
     fun search(keyword: String, page: Int = 1, type: ContentType = ContentType.SHORT): CatalogPage {
         require(keyword.isNotBlank() && keyword.length <= 80 && page in 1..100)
-        // Motion comics retain their dedicated App tab and cursor contract. Do not merge them
-        // with the public short-drama search endpoint.
-        if (type == ContentType.COMIC) return appSearch(keyword, page, type)
+        // Motion comics retain their dedicated App tab and cursor contract. If the signed
+        // App route is unavailable, the public fallback is filtered to the comic genre only.
+        if (type == ContentType.COMIC) {
+            try {
+                return appSearch(keyword, page, type)
+            } catch (problem: Exception) {
+                if (problem is SearchSessionExpiredException || problem is InterruptedException ||
+                    Thread.currentThread().isInterrupted) throw problem
+                try {
+                    return searchAll(keyword, page, type)
+                } catch (websiteFailure: Exception) {
+                    if (websiteFailure is InterruptedException || Thread.currentThread().isInterrupted)
+                        throw websiteFailure
+                    val detail = listOfNotNull(problem.message, websiteFailure.message).distinct()
+                        .joinToString("；").ifBlank { "漫剧搜索暂不可用" }
+                    throw IOException("$detail，请稍后重试", problem).also {
+                        it.addSuppressed(websiteFailure)
+                    }
+                }
+            }
+        }
         var appPage: CatalogPage? = null
         var appFailure: Exception? = null
         var websitePage: CatalogPage? = null
