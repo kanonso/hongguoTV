@@ -670,9 +670,8 @@ constructor(
     // are not considered complete: website indexing can expose seasons absent from the TV tab.
     fun search(keyword: String, page: Int = 1, type: ContentType = ContentType.SHORT): CatalogPage {
         require(keyword.isNotBlank() && keyword.length <= 80 && page in 1..100)
-        // Motion comics use their own signed App tab and cursor contract. Never mix them with
-        // the website's short-drama result set.
-        if (type == ContentType.COMIC) return appSearch(keyword, page, type)
+        // Both sources are filtered by the requested content type before merging; a missing
+        // signed App search route must not silently invoke the retired fixed-signature endpoint.
         var appPage: CatalogPage? = null
         var appFailure: Exception? = null
         var websitePage: CatalogPage? = null
@@ -764,51 +763,58 @@ constructor(
     }
 
     private fun appSearch(keyword: String, page: Int, type: ContentType): CatalogPage {
-        val values = VendorConstants.device.toMutableMap()
-        for (k in
-            listOf(
-                "version_code",
-                "manifest_version_code",
-                "update_version_code",
-                "pv_player",
-            )) values[k] = "72232"
-        values["version_name"] = "7.2.2.32"
-        values.putAll(
-            linkedMapOf(
-                "query" to keyword,
-                "count" to "20",
-                "offset" to ((page - 1) * 20).toString(),
-                "tab_type" to type.searchTab.toString(),
-                "bookshelf_search_plan" to "4",
-                "use_correct" to "true",
-                "user_is_login" to "0",
-            )
+        val route = strategyRoute("app_search")
+            ?: throw IOException("当前签名策略包尚未提供 app_search 官方入口")
+        val routeUrl = route.url
+            ?: throw IOException("app_search 策略缺少官方请求入口 URL")
+        val requiredDeviceFields = setOf(
+            "aid", "app_name", "version_code", "version_name", "update_version_code",
+            "manifest_version_code", "os", "ssmix", "channel", "device_platform",
+            "device_type", "device_brand", "os_version", "os_api", "ac", "language",
+            "host_abi",
         )
-        val cursor =
-            synchronized(searchCursors) {
-                val now = clock()
-                searchCursors.entries.removeAll {
-                    now - it.value.updatedAt > 300000 ||
-                        (page == 1 && it.key.first == type && it.key.second == keyword)
-                }
-                searchCursors[Triple(type, keyword, page - 1)]
+        val missingFields = requiredDeviceFields - route.values.keys
+        if (missingFields.isNotEmpty()) {
+            throw IOException("app_search 策略缺少官方设备字段：" + missingFields.sorted().joinToString(","))
+        }
+        if (route.headers["user-agent"].isNullOrBlank() || route.headers["accept"].isNullOrBlank()) {
+            throw IOException("app_search 策略缺少官方 User-Agent／Accept")
+        }
+        if (route.auth != "v5") {
+            throw IOException("app_search 目前只接受已验证的官方 V5 签名族")
+        }
+
+        val cursor = synchronized(searchCursors) {
+            val now = clock()
+            searchCursors.entries.removeAll {
+                now - it.value.updatedAt > 300000 ||
+                    (page == 1 && it.key.first == type && it.key.second == keyword)
             }
-        if (type == ContentType.COMIC && page > 1 && cursor == null)
-            throw SearchSessionExpiredException()
+            searchCursors[Triple(type, keyword, page - 1)]
+        }
+        if (page > 1 && cursor == null) throw SearchSessionExpiredException()
+
+        val values = linkedMapOf(
+            "query" to keyword,
+            "count" to "20",
+            "offset" to (cursor?.offset?.takeIf { it >= 0 } ?: (page - 1) * 20).toString(),
+            "tab_type" to type.searchTab.toString(),
+            "bookshelf_search_plan" to "4",
+            "use_correct" to "true",
+            "user_is_login" to "0",
+        )
         cursor?.let {
             if (it.searchId.isNotBlank()) values["search_id"] = it.searchId
             if (it.passback.isNotBlank()) values["passback"] = it.passback
-            it.offset
-                ?.takeIf { offset -> offset >= 0 }
-                ?.let { offset -> values["offset"] = offset.toString() }
         }
-        val signed =
-            signer.sign(
-                "https://api5-normal-sinfonlinea.fqnovel.com/reading/bookapi/search/tab/v",
-                values,
-            )
-        val data = JSONObject(text(signed.url, signed))
-        val parsed = SearchPayload.parse(data.toString(), type, keyword)
+
+        // URL, device profile, headers and signing family come from the verified policy pack.
+        // No legacy hard-coded search signer or embedded device profile is used.
+        val identity = playbackSession.profile(http)
+        val request = strategyRequest(route, routeUrl, identity, values, originalBody = null)
+        val raw = fetchOnce(request, http, refreshTicket = false)
+        RequestScope.ensureActive()
+        val parsed = SearchPayload.parse(raw, type, keyword)
         synchronized(searchCursors) {
             searchCursors[Triple(type, keyword, page)] =
                 SearchCursor(parsed.searchId, parsed.passback, parsed.nextOffset, clock())
