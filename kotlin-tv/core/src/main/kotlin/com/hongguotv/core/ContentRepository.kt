@@ -940,35 +940,149 @@ constructor(
             router("$site/detail?series_id=$id")
                 .optJSONObject("detail_page")
                 ?.optJSONObject("seriesDetail") ?: throw IOException("剧集详情暂不可用")
-        // Since 2026-11-27 the website can expose only three obfuscated preview IDs.
-        // Keep its metadata, but obtain the complete ordered directory from the App API.
-        val episodes = EpisodeDirectory.fromWeb(o)
-            ?: directoryEpisodes(id, EpisodeDirectory.expectedCount(o))
+        val expectedCount = EpisodeDirectory.expectedCount(o)
+        if (expectedCount !in 1..10000) {
+            throw IOException("官网没有提供可验证的总集数，暂不能建立完整分集目录")
+        }
+
+        // Use the signed official App video_detail route first. A partial website preview is
+        // never accepted as a complete directory; it is only a fallback when it contains all IDs.
+        val episodes = try {
+            appEpisodeDirectory(id, expectedCount)
+        } catch (appFailure: Exception) {
+            RequestScope.ensureActive()
+            val websiteEpisodes = EpisodeDirectory.fromWeb(o)
+                ?.takeIf { it.size == expectedCount }
+            if (websiteEpisodes != null) {
+                websiteEpisodes
+            } else {
+                throw IOException(
+                    "官方 App 动态 video_detail 路由不可用，官网也没有完整分集；请检查签名策略包",
+                    appFailure,
+                )
+            }
+        }
         RequestScope.ensureActive()
         return Detail(card(o).copy(id = id), episodes)
     }
 
-    private fun directoryEpisodes(id: String, expectedCount: Int): List<String> =
+    /**
+     * Read the full episode directory from the official App's signed video_detail/v1 route.
+     * The route URL, request fields, headers, signature family and V5 field21 come only from
+     * the currently verified signed strategy pack. No legacy N3urda directory endpoint is used.
+     */
+    private fun appEpisodeDirectory(seriesId: String, expectedCount: Int): List<String> =
         RequestScope.withDeadline(System.nanoTime() + TimeUnit.SECONDS.toNanos(15)) {
-            val transport = http.newBuilder().connectTimeout(5, TimeUnit.SECONDS)
-                .readTimeout(8, TimeUnit.SECONDS).callTimeout(10, TimeUnit.SECONDS).build()
-            var failure: IOException? = null
-            // Existing browsing signature: no account login or playback-device registration.
-            for (host in listOf("api5-normal-sinfonlinea.fqnovel.com", "api5-normal-sinfonlineb.fqnovel.com")) {
-                RequestScope.ensureActive()
-                val request = signer.sign("https://$host/reading/bookapi/directory/all_items/v/",
-                    VendorConstants.device + mapOf("book_id" to id, "need_version" to "true"))
-                try {
-                    val body = text(request.url, request, client = transport)
-                    RequestScope.ensureActive()
-                    return@withDeadline EpisodeDirectory.parse(body, expectedCount)
-                } catch (problem: IOException) {
-                    RequestScope.ensureActive()
-                    failure = problem
-                }
+            val route = strategyRoute("video_detail")
+                ?: throw IOException("当前签名策略包尚未提供 video_detail 官方入口")
+            val identity = playbackSession.profile(http)
+            val values = linkedMapOf(
+                "aid" to "8662",
+                "app_name" to "novelread",
+                "version_code" to "74532",
+                "version_name" to "7.4.5.32",
+                "update_version_code" to "74532",
+                "manifest_version_code" to "74532",
+                "os" to "android",
+                "ssmix" to "a",
+                "channel" to "update_64",
+                "device_platform" to "android",
+                "device_type" to "25053RT47C",
+                "device_brand" to "Redmi",
+                "os_version" to "16",
+                "os_api" to "36",
+                "ac" to "wifi",
+                "language" to "zh",
+                "host_abi" to "arm64-v8a",
+            )
+            val payload = JSONObject()
+                .put("series_id", seriesId)
+                .put(
+                    "biz_param",
+                    JSONObject()
+                        .put("caller_scene", "single_col")
+                        .put("detail_page_version", 0)
+                        .put("from_video_id", "")
+                        .put("need_all_video_definition", false)
+                        .put("need_mp4_align", false)
+                        .put("source", 4)
+                        .put("video_id_type", 1),
+                )
+            val request = strategyRequest(
+                route,
+                "https://api5-normal-sinfonlineb.fqnovel.com/novel/player/video_detail/v1/",
+                identity,
+                values,
+                payload.toString().toByteArray(Charsets.UTF_8),
+            )
+            val transport = http.newBuilder()
+                .connectTimeout(5, TimeUnit.SECONDS)
+                .readTimeout(8, TimeUnit.SECONDS)
+                .callTimeout(10, TimeUnit.SECONDS)
+                .cookieJar(CookieJar.NO_COOKIES)
+                .build()
+            val raw = RequestScope.execute(transport.newCall(request.build())) { response ->
+                if (!response.isSuccessful) throw ContentHttpException(response.code)
+                val body = response.body ?: throw IOException("官方 App 详情接口没有响应内容")
+                if (body.contentLength() > 16L * 1024 * 1024) throw IOException("官方 App 详情响应过大")
+                val bytes = body.bytes()
+                if (bytes.size > 16 * 1024 * 1024) throw IOException("官方 App 详情响应过大")
+                String(bytes, Charsets.UTF_8)
             }
-            throw IOException("完整分集暂不可用，请稍后重试", failure)
+            RequestScope.ensureActive()
+            val exactIdsJson = preserveExactEpisodeIds(raw)
+            val root = try { JSONObject(exactIdsJson) } catch (failure: Exception) {
+                throw IOException("官方 App 详情响应格式异常", failure)
+            }
+            val code = when {
+                root.has("code") -> root.optInt("code", -1)
+                root.has("Code") -> root.optInt("Code", -1)
+                else -> -1
+            }
+            if (code != 0) throw IOException("官方 App 详情接口拒绝请求（错误码 $code）")
+            val videoData = root.optJSONObject("data")?.optJSONObject("video_data")
+                ?: throw IOException("官方 App 详情没有返回 video_data")
+            if (videoData.opt("series_id")?.toString() != seriesId) {
+                throw IOException("官方 App 详情返回了不同剧集，已拒绝映射")
+            }
+            val responseCount = videoData.optInt("episode_cnt", expectedCount)
+            if (responseCount != expectedCount) {
+                throw IOException("官方 App 总集数与红果目录不一致，已拒绝映射")
+            }
+            val rows = videoData.optJSONArray("video_list")
+                ?: throw IOException("官方 App 详情没有返回分集列表")
+            if (rows.length() != expectedCount) {
+                throw IOException("官方 App 分集数量不完整，已拒绝映射")
+            }
+            val indexed = (0 until rows.length()).map { index ->
+                val row = rows.optJSONObject(index)
+                    ?: throw IOException("官方 App 分集记录格式异常")
+                val id = row.opt("vid")?.toString().orEmpty()
+                val owner = row.opt("series_id")?.toString().orEmpty()
+                if (owner.isNotBlank() && owner != seriesId) {
+                    throw IOException("官方 App 分集所属剧集不一致，已拒绝映射")
+                }
+                if (row.optBoolean("disable_play", false)) {
+                    throw IOException("官方 App 分集目录含不可播放集；当前尚未支持锁定集的独立状态")
+                }
+                val number = row.optInt("vid_index", index + 1).takeIf { it > 0 } ?: (index + 1)
+                number to id
+            }.sortedBy { it.first }
+            if (indexed.withIndex().any { (index, row) ->
+                    row.first != index + 1 || !row.second.matches(Regex("[0-9]{1,30}"))
+                } || indexed.map { it.second }.distinct().size != indexed.size) {
+                throw IOException("官方 App 分集编号不连续或 ID 重复，已拒绝映射")
+            }
+            indexed.map { it.second }
         }
+
+    /** org.json may coerce a 64-bit video ID to Double; quote these ID fields before parsing. */
+    private fun preserveExactEpisodeIds(raw: String): String {
+        val idFields = Regex("""("(?:series_id|vid)"\\s*:\\s*)(\\d+)(?=\\s*[,}])""")
+        return idFields.replace(raw) { match ->
+            match.groupValues[1] + "\"" + match.groupValues[2] + "\""
+        }
+    }
 
     /**
      * 官方 App 现行的播放模型接口：`GET /reading/bookapi/video_tab/multi_video_model/v1/`。
