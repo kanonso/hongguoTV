@@ -55,6 +55,7 @@ internal class TvDownloadTransferJobService : JobService() {
         stopObserving?.invoke()
         stopObserving = null
         DownloadTransferScheduler.jobStopped(rescheduled = false)
+        TvDownloadNotification.clear(this)
         jobFinished(params, false)
         currentParams = null
         manager = null
@@ -69,6 +70,7 @@ internal class TvDownloadTransferJobService : JobService() {
             currentParams = null
             manager = null
             DownloadTransferScheduler.jobStopped(rescheduled = false)
+            TvDownloadNotification.clear(this)
             return false
         }
         manager?.suspendForSystemStop()
@@ -77,6 +79,7 @@ internal class TvDownloadTransferJobService : JobService() {
         currentParams = null
         manager = null
         DownloadTransferScheduler.jobStopped(rescheduled = reschedule)
+        if (!reschedule) TvDownloadNotification.clear(this)
         return reschedule
     }
 }
@@ -95,6 +98,11 @@ internal object TvDownloadNotification {
                 setShowBadge(false)
             })
         }
+    }
+
+    fun clear(context: Context) {
+        (context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager)
+            .cancel(NOTIFICATION_ID)
     }
 
     fun build(context: Context, tasks: List<TvDownloadTask>): Notification {

@@ -337,24 +337,33 @@ internal class TvDownloadManager(
     }
 
     fun remove(id: String, deleteFile: Boolean = false) {
-        synchronized(lock) {
+        val removed = synchronized(lock) {
             val task = tasks[id] ?: return
             if (task.status == TvDownloadStatus.DOWNLOADING) return
-            if (task.mediaFormat == "hls") {
-                // HLS is cache-backed rather than a standalone file; removing its task makes
-                // the task-scoped offline cache unreachable, so always remove it.
-                hlsStore.remove(id)
-            } else if (deleteFile) {
-                File(task.filePath).delete()
-                task.exportedUri.takeIf { it.isNotBlank() }?.let { raw ->
-                    runCatching { DocumentFile.fromSingleUri(app, Uri.parse(raw))?.delete() }
-                }
-            }
-            File(task.filePath + ".part").delete()
             tasks.remove(id)
             persistLocked()
+            task
         }
         publish()
+        val cleanup = {
+            if (removed.mediaFormat == "hls") {
+                hlsStore.remove(id)
+            } else if (deleteFile) {
+                File(removed.filePath).delete()
+                DownloadExportFolders.deleteExportedFile(
+                    app, removed.destinationUri, removed.exportedUri, removed.seriesTitle,
+                )
+            }
+            File(removed.filePath + ".part").delete()
+            DownloadExportFolders.pruneEmpty(app, removed.destinationUri)
+        }
+        runCatching { controlExecutor.execute(cleanup) }.onFailure { cleanup() }
+    }
+
+    fun pruneEmptyExportFolders() {
+        val tree = downloadDirectoryUri()?.toString().orEmpty()
+        if (tree.isBlank()) return
+        runCatching { controlExecutor.execute { DownloadExportFolders.pruneEmpty(app, tree) } }
     }
 
     fun close() {
@@ -542,11 +551,11 @@ internal class TvDownloadManager(
             val root = DocumentFile.fromTreeUri(app, Uri.parse(task.destinationUri))
                 ?: throw IOException("所選下載目錄已失效")
             if (!root.isDirectory || !root.canWrite()) throw IOException("所選下載目錄不可寫入")
-            val safeTitle = task.seriesTitle.replace(Regex("[^\\\\p{L}\\\\p{N}._ -]"), "_")
-                .trim().take(48).ifBlank { "短劇" }
+            val safeTitle = safeDramaFolderName(task.seriesTitle)
             val folder = root.findFile(safeTitle)?.takeIf { it.isDirectory }
                 ?: root.createDirectory(safeTitle)
                 ?: throw IOException("無法建立短劇子資料夾")
+            DownloadExportFolders.remember(app, safeTitle)
             val baseName = "${safeTitle}_第${task.episodeNumber}集.mp4"
             val name = if (folder.findFile(baseName) == null) baseName
                 else "${safeTitle}_第${task.episodeNumber}集_${task.id.take(8)}.mp4"

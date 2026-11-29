@@ -2923,7 +2923,8 @@ class MainActivity : Activity() {
         val completed = seriesTasks.filter { it.status == TvDownloadStatus.COMPLETED }
             .sortedBy { it.episodeNumber }
         val mergeable = completed.filter {
-            it.mediaFormat != "hls" && java.io.File(it.filePath).let { file -> file.isFile && file.canRead() }
+            it.mediaFormat != "hls" &&
+                (java.io.File(it.filePath).let { file -> file.isFile && file.canRead() } || it.exportedUri.isNotBlank())
         }
         if (mergeable.size < 2) {
             tvTools.info("合併本季", "至少需要 2 集已完成的 MP4 單檔下載。HLS 離線快取目前不能直接合併。", root)
@@ -2933,7 +2934,7 @@ class MainActivity : Activity() {
         val started = TvSeasonMergeService.start(
             this,
             title,
-            mergeable.map { it.filePath },
+            mergeable.map(::encodeDownloadMergeInput),
             downloadManager.downloadDirectoryUri()?.toString().orEmpty(),
         )
         Toast.makeText(
@@ -2964,6 +2965,7 @@ class MainActivity : Activity() {
     }
 
     private fun showDownloadManager(anchor: View? = null) {
+        downloadManager.pruneEmptyExportFolders()
         val list = column()
         val controls = row().apply { gravity = Gravity.CENTER_VERTICAL }
         val bodyContent = column()
@@ -2980,7 +2982,7 @@ class MainActivity : Activity() {
         fun renderMergeStatus() {
             mergeStatusPanel.removeAllViews()
             val state = TvSeasonMergeState.read(this)
-            if (state.status == "IDLE") return
+            if (state.status !in setOf("QUEUED", "RUNNING", "FAILED", "INTERRUPTED")) return
             val panel = column().apply {
                 setPadding(dp(12), dp(10), dp(12), dp(10))
                 background = TvVisual.panel(this@MainActivity)
@@ -2988,10 +2990,8 @@ class MainActivity : Activity() {
             val statusTitle = when (state.status) {
                 "QUEUED" -> "背景合併排隊中"
                 "RUNNING" -> "背景合併中 · ${state.progress}%"
-                "COMPLETED" -> "背景合併完成"
                 "FAILED" -> "背景合併失敗"
                 "INTERRUPTED" -> "背景合併中斷"
-                "CANCELLED" -> "背景合併已取消"
                 else -> state.status
             }
             panel.addView(text("$statusTitle · ${state.title}", 14f).apply { setTypeface(null, Typeface.BOLD) })
@@ -3019,11 +3019,13 @@ class MainActivity : Activity() {
             }
             when (state.status) {
                 "QUEUED", "RUNNING" -> mergeAction("取消合併") { TvSeasonMergeService.cancel(this@MainActivity) }
-                "COMPLETED" -> mergeAction("用外部播放器開啟") { openSeasonMergeOutput() }
-                "FAILED", "INTERRUPTED", "CANCELLED" -> mergeAction("重新合併") {
-                    if (!TvSeasonMergeService.retry(this@MainActivity)) {
-                        Toast.makeText(this@MainActivity, "目前無法重新啟動合併。", Toast.LENGTH_SHORT).show()
+                "FAILED", "INTERRUPTED" -> {
+                    mergeAction("重新合併") {
+                        if (!TvSeasonMergeService.retry(this@MainActivity)) {
+                            Toast.makeText(this@MainActivity, "目前無法重新啟動合併。", Toast.LENGTH_SHORT).show()
+                        }
                     }
+                    mergeAction("清除錯誤記錄") { TvSeasonMergeState.clear(this@MainActivity); renderMergeStatus() }
                 }
             }
             panel.addView(actions)
@@ -3077,7 +3079,7 @@ class MainActivity : Activity() {
                 ).apply { setTypeface(null, Typeface.BOLD) }, lp(0, -2).apply { weight = 1f })
                 val mergeableCount = ordered.count {
                     it.status == TvDownloadStatus.COMPLETED && it.mediaFormat != "hls" &&
-                        java.io.File(it.filePath).isFile
+                        (java.io.File(it.filePath).isFile || it.exportedUri.isNotBlank())
                 }
                 if (mergeableCount >= 2) {
                     val mergeButton = Button(this).apply {
@@ -3092,6 +3094,29 @@ class MainActivity : Activity() {
                     }
                     if (firstAction == null) firstAction = mergeButton
                     header.addView(mergeButton, lp(-2, -2).apply { leftMargin = dp(8) })
+                }
+                if (ordered.none { it.status == TvDownloadStatus.DOWNLOADING }) {
+                    val deleteGroupButton = Button(this).apply {
+                        text = "刪除整組"
+                        isFocusable = true
+                        isAllCaps = false
+                        textSize = 12f
+                        minHeight = dp(40)
+                        tag = "download-action:delete-group:${sample.source}:${sample.seriesKey.ifBlank { sample.seriesId }}"
+                        focusStyle(this)
+                        setOnClickListener {
+                            AlertDialog.Builder(this@MainActivity)
+                                .setTitle("刪除整部劇的下載？")
+                                .setMessage("會移除本組下載紀錄、App 內影片與已匯出的 MP4；不會影響其他劇集。")
+                                .setNegativeButton("取消", null)
+                                .setPositiveButton("刪除") { _, _ ->
+                                    ordered.forEach { downloadManager.remove(it.id, deleteFile = true) }
+                                }
+                                .show()
+                        }
+                    }
+                    if (firstAction == null) firstAction = deleteGroupButton
+                    header.addView(deleteGroupButton, lp(-2, -2).apply { leftMargin = dp(8) })
                 }
                 list.addView(header, lp(-1, -2).apply { bottomMargin = dp(6) })
                 ordered.forEach { task ->

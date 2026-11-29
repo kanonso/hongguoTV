@@ -50,6 +50,7 @@ internal class TvDownloadLegacyForegroundService : Service() {
         stopObserving = null
         manager = null
         if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE) else stopForeground(true)
+        TvDownloadNotification.clear(this)
         super.onDestroy()
     }
 

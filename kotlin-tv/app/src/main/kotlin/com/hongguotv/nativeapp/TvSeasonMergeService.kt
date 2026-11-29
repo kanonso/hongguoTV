@@ -19,13 +19,16 @@ import androidx.documentfile.provider.DocumentFile
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.transformer.AudioEncoderSettings
 import androidx.media3.transformer.Composition
+import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.VideoEncoderSettings
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
@@ -62,6 +65,10 @@ internal object TvSeasonMergeState {
             error = p.getString("error", "").orEmpty(),
             inputPaths = paths,
         )
+    }
+
+    fun clear(context: Context) {
+        prefs(context).edit().clear().apply()
     }
 
     fun write(
@@ -188,28 +195,27 @@ internal class TvSeasonMergeService : Service() {
     private fun runMerge() {
         try {
             val downloadRoot = File(filesDir, "downloads").canonicalFile
-            val rootPrefix = downloadRoot.path + File.separator
-            val inputs = current.inputPaths.map { raw ->
-                val file = File(raw).canonicalFile
-                if (!file.path.startsWith(rootPrefix) || !file.isFile || !file.canRead()) {
-                    throw IOException("找不到可讀取的已下載影片")
-                }
-                file
-            }
+            val inputs = current.inputPaths.map { raw -> resolveDownloadMergeInput(this, raw) }
             if (inputs.size < 2) throw IOException("至少需要兩集已完成的 MP4")
-            val safeTitle = current.title.replace(Regex("[^\\p{L}\\p{N}._ -]"), "_")
-                .trim().take(48).ifBlank { "短劇" }
+            val safeTitle = safeDramaFolderName(current.title)
             val outDir = File(downloadRoot, "merged").apply { if (!exists() && !mkdirs()) throw IOException("無法建立合併目錄") }
             output = File(outDir, "${safeTitle}_合併_${System.currentTimeMillis()}.mp4")
             TvSeasonMergeState.write(this, "RUNNING", current.title, current.inputPaths,
                 current.destinationUri, outputPath = output!!.absolutePath)
-            val edited = inputs.map { file ->
-                EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(file))).build()
+            val edited = inputs.map { input ->
+                EditedMediaItem.Builder(MediaItem.fromUri(input.uri)).build()
             }
             val composition = Composition.Builder(
                 listOf(EditedMediaItemSequence.Builder(edited).build())
             ).build()
+            // Request a compact AVC/AAC export rather than the device default high-bitrate output.
+            // Hardware encoders may override requested rates to avoid unsupported configurations.
+            val encoderFactory = DefaultEncoderFactory.Builder(this)
+                .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(1_000_000).build())
+                .setRequestedAudioEncoderSettings(AudioEncoderSettings.Builder().setBitrate(64_000).build())
+                .build()
             val worker = Transformer.Builder(this)
+                .setEncoderFactory(encoderFactory)
                 .addListener(object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, result: ExportResult) {
                         stopProgressPolling()
@@ -270,6 +276,7 @@ internal class TvSeasonMergeService : Service() {
             val folder = root.findFile(safeTitle)?.takeIf { it.isDirectory }
                 ?: root.createDirectory(safeTitle)
                 ?: throw IOException("無法建立短劇子資料夾")
+            DownloadExportFolders.remember(this, safeTitle)
             val baseName = source.name
             val name = if (folder.findFile(baseName) == null) baseName
                 else baseName.removeSuffix(".mp4") + "_${System.currentTimeMillis()}.mp4"
@@ -301,7 +308,7 @@ internal class TvSeasonMergeService : Service() {
         val file = output
         TvSeasonMergeState.write(this, "COMPLETED", current.title, current.inputPaths,
             current.destinationUri, 100, file?.absolutePath.orEmpty(), uri, error)
-        updateNotification(if (error.isBlank()) "合併完成" else "合併完成，複製有警告", 100, false)
+        // Do not leave a completed notification in the Android notification shade.
         transformer = null
         stopServiceNow()
     }
@@ -311,7 +318,6 @@ internal class TvSeasonMergeService : Service() {
         output?.delete()
         TvSeasonMergeState.write(this, "FAILED", current.title, current.inputPaths,
             current.destinationUri, TvSeasonMergeState.read(this).progress, error = message)
-        updateNotification("合併失敗", 0, false)
         transformer = null
         stopServiceNow()
     }
@@ -323,7 +329,6 @@ internal class TvSeasonMergeService : Service() {
         output?.delete()
         TvSeasonMergeState.write(this, "CANCELLED", current.title, current.inputPaths,
             current.destinationUri, error = "使用者已取消")
-        updateNotification("合併已取消", 0, false)
         stopServiceNow()
     }
 
@@ -338,7 +343,8 @@ internal class TvSeasonMergeService : Service() {
     }
 
     private fun stopServiceNow() {
-        if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_DETACH) else stopForeground(false)
+        (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIFICATION_ID)
+        if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE) else stopForeground(true)
         stopSelf()
     }
 
