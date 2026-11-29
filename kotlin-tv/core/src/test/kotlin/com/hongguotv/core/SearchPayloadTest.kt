@@ -194,7 +194,11 @@ class SearchPayloadTest {
             requests.map { it.url.encodedPath },
         )
         assertEquals("GET", requests.first().method)
-        assertEquals("com.phoenix.read/74532 (Android 16)", requests.first().header("user-agent"))
+        assertEquals(
+            "com.phoenix.read/72232 (Linux; U; Android 16; zh_CN; 25053RT47C; Build/BP2A.250605.031.A3)",
+            requests.first().header("user-agent"),
+        )
+        assertNotNull(requests.first().header("x-gorgon"))
         assertNotNull(requests.first().header("x-medusa"))
         assertNotNull(requests.first().header("x-helios"))
     }
