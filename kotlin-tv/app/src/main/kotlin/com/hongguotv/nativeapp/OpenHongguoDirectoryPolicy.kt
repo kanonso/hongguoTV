@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.hongguotv.nativeapp
 
-import java.text.Normalizer
-import java.util.Locale
 
 /** Fail-closed validation for exact-ID Hongguo to OpenHongguo episode directories. */
 internal object OpenHongguoDirectoryPolicy {
