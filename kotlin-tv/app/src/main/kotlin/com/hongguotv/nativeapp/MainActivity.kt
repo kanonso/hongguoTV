@@ -87,9 +87,12 @@ class MainActivity : Activity() {
         PlaybackSourceSettings(applicationContext, openHongguoAdapter.isRuntimeAvailable)
     }
     // Application-scoped queue: downloads must not retain or depend on this Activity.
-    private val downloadManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        TvDownloadRuntime.get(applicationContext, schedulePending = true)
+    private val downloadManagerDelegate = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        TvDownloadRuntime.get(applicationContext, schedulePending = true).also {
+            it.setPlaybackActive(player?.isPlaying == true)
+        }
     }
+    private val downloadManager by downloadManagerDelegate
 
     private val openHongguoAdapter by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         OpenHongguoAdapter(applicationContext)
@@ -4577,7 +4580,7 @@ class MainActivity : Activity() {
                     it.addListener(bufferingIndicator)
                     it.addListener(object : Player.Listener {
                         override fun onIsPlayingChanged(isPlaying: Boolean) {
-                            downloadManager.setPlaybackActive(isPlaying)
+                            if (downloadManagerDelegate.isInitialized()) downloadManager.setPlaybackActive(isPlaying)
                         }
                     })
                     playerView?.player = it
@@ -5724,7 +5727,7 @@ class MainActivity : Activity() {
     }
 
     private fun releasePlayer(keepPrepared: Boolean = false) {
-        if (player != null) downloadManager.setPlaybackActive(false)
+        if (player != null && downloadManagerDelegate.isInitialized()) downloadManager.setPlaybackActive(false)
         cancelNextSeason()
         social.reset()
         cancelRecovery()
