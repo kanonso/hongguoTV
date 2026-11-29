@@ -17,7 +17,10 @@ import javax.crypto.SecretKey
 internal data class HongguoWebSdkEndpoint(
     val baseUrl: String,
     val token: String,
-)
+) {
+    override fun toString(): String =
+        "HongguoWebSdkEndpoint(baseUrl=$baseUrl, token=${if (token.isBlank()) "unset" else "<redacted>"})"
+}
 
 internal class HongguoWebSdkSettings(context: Context) {
     private val app = context.applicationContext
