@@ -28,6 +28,13 @@ class OpenHongguoDirectoryPolicyTest {
     }
 
     @Test
+    fun onlyMatchingSeasonCountsAreCandidateMappings() {
+        assertTrue(OpenHongguoDirectoryPolicy.episodeCountMatches(0, 90))
+        assertTrue(OpenHongguoDirectoryPolicy.episodeCountMatches(90, 90))
+        assertFalse(OpenHongguoDirectoryPolicy.episodeCountMatches(12, 90))
+    }
+
+    @Test
     fun onlyACompleteOrderedUniqueDirectoryCanBeUsedAsFallback() {
         val episodes = (1..3).map { it to (1000 + it).toString() }
         assertTrue(OpenHongguoDirectoryPolicy.isCompleteDirectory(3, episodes))

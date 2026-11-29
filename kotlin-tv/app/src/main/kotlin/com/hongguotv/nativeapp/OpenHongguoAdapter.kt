@@ -56,6 +56,10 @@ internal class OpenHongguoAdapter(context: Context) {
     }
     private val cursorLock = Any()
     private val cursors = linkedMapOf<Pair<String, Int>, String>()
+    private data class CachedDirectory(val expiresAtNanos: Long, val episodes: List<Pair<Int, String>>)
+    private val directoryCacheLock = Any()
+    private val completeDirectoryCache = linkedMapOf<Pair<String, Int>, CachedDirectory>()
+    private val directoryCacheTtlNanos = 15L * 60L * 1_000_000_000L
 
     fun search(keyword: String, page: Int): CatalogPage {
         require(keyword.isNotBlank() && keyword.length <= 80 && page in 1..100)
@@ -170,12 +174,19 @@ internal class OpenHongguoAdapter(context: Context) {
         requireRuntime()
         val target = OpenHongguoDirectoryPolicy.normalizeTitle(seriesTitle)
         if (target.isBlank()) throw IOException("无法识别剧名，跳过 openhongguo 来源")
+        val cacheKey = target to expectedEpisodeCount
+        synchronized(directoryCacheLock) {
+            val cached = completeDirectoryCache[cacheKey]
+            if (cached != null && System.nanoTime() < cached.expiresAtNanos) return cached.episodes
+            if (cached != null) completeDirectoryCache.remove(cacheKey)
+        }
 
         val candidates = linkedMapOf<String, OpenHongguoSeriesSummary>()
         var cursor: String? = null
         val seenCursors = mutableSetOf<String>()
         var searchComplete = false
-        for (pageIndex in 0 until 5) {
+        // Search a wider but bounded window so popular same-name titles do not fail at 250 rows.
+        for (pageIndex in 0 until 20) {
             val page = try {
                 runBlocking(Dispatchers.IO) {
                     client.search(seriesTitle, SearchOptions(cursor = cursor, pageSize = 50))
@@ -185,7 +196,8 @@ internal class OpenHongguoAdapter(context: Context) {
             }
             page.items.forEach { row ->
                 if (row.id.matches(Regex("[0-9]{6,30}")) &&
-                    OpenHongguoDirectoryPolicy.normalizeTitle(row.title) == target
+                    OpenHongguoDirectoryPolicy.normalizeTitle(row.title) == target &&
+                    OpenHongguoDirectoryPolicy.episodeCountMatches(row.episodeCount, expectedEpisodeCount)
                 ) candidates[row.id] = row
             }
             if (!page.hasMore) {
@@ -197,7 +209,7 @@ internal class OpenHongguoAdapter(context: Context) {
             cursor = page.cursor
         }
         if (!searchComplete)
-            throw IOException("openhongguo 同名系列结果超过安全查询范围，无法确认映射唯一")
+            throw IOException("openhongguo 同名系列结果超过 1000 条安全查询范围，无法确认映射唯一")
         if (candidates.size != 1) {
             throw IOException(
                 if (candidates.isEmpty()) "openhongguo 没有找到完全同名剧集，安全跳过该来源"
@@ -211,7 +223,12 @@ internal class OpenHongguoAdapter(context: Context) {
         val episodes = listPlayableEpisodes(candidate.id)
         if (!OpenHongguoDirectoryPolicy.isCompleteDirectory(expectedEpisodeCount, episodes))
             throw IOException("openhongguo 分集未形成完整连续目录，安全跳过该来源")
-        return episodes
+        val verified = episodes.toList()
+        synchronized(directoryCacheLock) {
+            while (completeDirectoryCache.size >= 100) completeDirectoryCache.remove(completeDirectoryCache.keys.first())
+            completeDirectoryCache[cacheKey] = CachedDirectory(System.nanoTime() + directoryCacheTtlNanos, verified)
+        }
+        return verified
     }
 
     /** Resolve one episode only after the cross-provider directory has passed all checks. */

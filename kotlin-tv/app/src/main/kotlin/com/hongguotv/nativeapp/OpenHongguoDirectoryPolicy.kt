@@ -20,6 +20,9 @@ internal object OpenHongguoDirectoryPolicy {
             ?.toIntOrNull()
             ?.takeIf { it in 1..10000 }
 
+    fun episodeCountMatches(candidateCount: Int, expectedCount: Int): Boolean =
+        candidateCount <= 0 || candidateCount == expectedCount
+
     fun isCompleteDirectory(expectedCount: Int, episodes: List<Pair<Int, String>>): Boolean =
         expectedCount in 1..10000 &&
             episodes.size == expectedCount &&
