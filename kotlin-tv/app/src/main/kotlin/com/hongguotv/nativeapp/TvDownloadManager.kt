@@ -440,8 +440,35 @@ internal class TvDownloadManager(
             val task = synchronized(lock) { tasks[id]?.takeIf { it.status == TvDownloadStatus.DOWNLOADING } } ?: return
             val hlsPlan = openHls(task.seriesId, task.episodeId, task.seriesTitle, task.episodeNumber, task.episodeCount, task.source, task.maxQuality)
             if (hlsPlan != null) {
-                downloadHls(task, hlsPlan)
-                return
+                try {
+                    downloadHls(task, hlsPlan)
+                    return
+                } catch (failure: Exception) {
+                    val status = synchronized(lock) { tasks[id]?.status }
+                    if (status != TvDownloadStatus.DOWNLOADING || Thread.currentThread().isInterrupted ||
+                        failure.message.orEmpty().contains("超过 2 GB")
+                    ) throw failure
+                    // A valid HLS manifest does not guarantee that all segments are readable.
+                    // Drop the incomplete HLS cache and retry the same episode through progressive
+                    // MP4, where the configured hongguo-web SDK helper can serve as source #2.
+                    runCatching { hlsStore.remove(id) }
+                    val fallbackPath = progressiveMediaPath(task.filePath)
+                    update(id) {
+                        it.copy(
+                            filePath = fallbackPath,
+                            mediaFormat = "progressive",
+                            mediaUri = "",
+                            bytes = 0L,
+                            total = 0L,
+                            fingerprint = "",
+                            error = "",
+                        )
+                    }
+                    android.util.Log.w(
+                        "HongguoTV",
+                        "HLS download failed; retrying through MP4 source ladder: ${safeFailure(failure)}",
+                    )
+                }
             }
             if (task.mediaFormat == "hls") hlsStore.remove(id)
             val progressivePath = progressiveMediaPath(task.filePath)
