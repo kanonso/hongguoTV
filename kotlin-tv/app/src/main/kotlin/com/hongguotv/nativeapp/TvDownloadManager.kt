@@ -21,6 +21,9 @@ import java.util.concurrent.RejectedExecutionException
 
 internal enum class TvDownloadStatus { PENDING, DOWNLOADING, INTERRUPTED, PAUSED, COMPLETED, FAILED, CANCELLED }
 
+internal fun effectiveDownloadLimit(maxConcurrentDownloads: Int, playbackActive: Boolean): Int =
+    if (playbackActive) 1 else maxConcurrentDownloads.coerceIn(1, 3)
+
 internal fun downloadWorkerSlots(maxConcurrentDownloads: Int, runningTasks: Int): Int =
     (maxConcurrentDownloads.coerceIn(1, 3) - runningTasks.coerceAtLeast(0)).coerceAtLeast(0)
 
@@ -77,6 +80,7 @@ internal class TvDownloadManager(
     }
     private val lock = Any()
     private var maxConcurrentDownloads = preferences.getInt("max_concurrent_downloads", 1).coerceIn(1, 3)
+    @Volatile private var playbackActive = false
     private val runningTasks = mutableSetOf<String>()
     private val activeVideos = mutableMapOf<String, RemoteVideo>()
     private val activeHlsDownloaders = mutableMapOf<String, androidx.media3.exoplayer.offline.Downloader>()
@@ -110,6 +114,27 @@ internal class TvDownloadManager(
     fun snapshot(): List<TvDownloadTask> = synchronized(lock) { tasks.values.toList() }
 
     fun maxConcurrentDownloads(): Int = synchronized(lock) { maxConcurrentDownloads }
+
+    fun setPlaybackActive(active: Boolean) {
+        val changed = synchronized(lock) {
+            if (playbackActive == active) return
+            playbackActive = active
+            if (active) {
+                // Stop all but the first transfer. Its worker observes PENDING after the next
+                // bounded read, saves its partial file and returns it to the queue.
+                runningTasks.drop(1).forEach { id ->
+                    tasks[id]?.takeIf { it.status == TvDownloadStatus.DOWNLOADING }?.let {
+                        tasks[id] = it.copy(status = TvDownloadStatus.PENDING, error = "")
+                    }
+                    activeVideos[id]?.close()
+                    activeHlsDownloaders[id]?.cancel()
+                }
+                persistLocked()
+            }
+            true
+        }
+        if (changed) { publish(); drain() }
+    }
 
     fun downloadDirectoryUri(): Uri? = preferences.getString("download_directory_uri", null)?.let(Uri::parse)
 
@@ -336,7 +361,7 @@ internal class TvDownloadManager(
     private fun drain() {
         val launchIds = synchronized(lock) {
             if (!executionAllowed || executor.isShutdown) return
-            val capacity = downloadWorkerSlots(maxConcurrentDownloads, runningTasks.size)
+            val capacity = downloadWorkerSlots(effectiveDownloadLimit(maxConcurrentDownloads, playbackActive), runningTasks.size)
             val next = tasks.values
                 .filter { it.status == TvDownloadStatus.PENDING }
                 .take(capacity)

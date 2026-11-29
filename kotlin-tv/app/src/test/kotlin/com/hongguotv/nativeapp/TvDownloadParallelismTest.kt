@@ -47,6 +47,13 @@ class TvDownloadParallelismTest {
     }
 
     @Test
+    fun activePlaybackCapsDownloadsToOneWorkerAndRestoresTheUserLimitAfterwards() {
+        assertEquals(1, effectiveDownloadLimit(1, playbackActive = true))
+        assertEquals(1, effectiveDownloadLimit(3, playbackActive = true))
+        assertEquals(3, effectiveDownloadLimit(3, playbackActive = false))
+    }
+
+    @Test
     fun configuredLimitDeterminesAvailableWorkers() {
         assertEquals(1, downloadWorkerSlots(1, 0))
         assertEquals(0, downloadWorkerSlots(1, 1))
