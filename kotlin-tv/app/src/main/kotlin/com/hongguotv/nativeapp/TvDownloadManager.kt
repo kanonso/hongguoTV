@@ -66,8 +66,8 @@ internal fun downloadGroupKey(task: TvDownloadTask): Pair<String, String> = task
 @UnstableApi
 internal class TvDownloadManager(
     context: Context,
-    private val open: (episodeId: String, seriesTitle: String, episodeNumber: Int, episodeCount: Int, source: String, maxQuality: Int) -> OpenedStream,
-    private val openHls: (episodeId: String, seriesTitle: String, episodeNumber: Int, episodeCount: Int, source: String, maxQuality: Int) -> HlsDownloadPlan?,
+    private val open: (seriesId: String, episodeId: String, seriesTitle: String, episodeNumber: Int, episodeCount: Int, source: String, maxQuality: Int) -> OpenedStream,
+    private val openHls: (seriesId: String, episodeId: String, seriesTitle: String, episodeNumber: Int, episodeCount: Int, source: String, maxQuality: Int) -> HlsDownloadPlan?,
     private val hlsStore: HlsOfflineStore,
     private val requestExecution: () -> Unit,
 ) {
@@ -438,14 +438,14 @@ internal class TvDownloadManager(
         var opened: OpenedStream? = null
         try {
             val task = synchronized(lock) { tasks[id]?.takeIf { it.status == TvDownloadStatus.DOWNLOADING } } ?: return
-            val hlsPlan = openHls(task.episodeId, task.seriesTitle, task.episodeNumber, task.episodeCount, task.source, task.maxQuality)
+            val hlsPlan = openHls(task.seriesId, task.episodeId, task.seriesTitle, task.episodeNumber, task.episodeCount, task.source, task.maxQuality)
             if (hlsPlan != null) {
                 downloadHls(task, hlsPlan)
                 return
             }
             if (task.mediaFormat == "hls") hlsStore.remove(id)
             val progressivePath = progressiveMediaPath(task.filePath)
-            opened = open(task.episodeId, task.seriesTitle, task.episodeNumber, task.episodeCount, task.source, task.maxQuality)
+            opened = open(task.seriesId, task.episodeId, task.seriesTitle, task.episodeNumber, task.episodeCount, task.source, task.maxQuality)
             update(id) { it.copy(filePath = progressivePath, mediaFormat = "progressive", mediaUri = "") }
             val video = opened.video
             synchronized(lock) {
