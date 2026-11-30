@@ -807,6 +807,20 @@ constructor(
         return CatalogPage(items, rows.length() > 0 && page < 100 && more)
     }
 
+    /**
+     * Search only through the verified official-App dynamic strategy route.
+     * Callers that expose provider selection must use this instead of search(), which merges
+     * App and website results for legacy/non-TV callers.
+     */
+    fun searchWithAppStrategy(
+        keyword: String,
+        page: Int = 1,
+        type: ContentType = ContentType.SHORT,
+    ): CatalogPage {
+        require(keyword.isNotBlank() && keyword.length <= 80 && page in 1..100)
+        return appSearch(keyword, page, type)
+    }
+
     private fun appSearch(keyword: String, page: Int, type: ContentType): CatalogPage {
         val route = strategyRoute("app_search")
             ?: throw IOException("当前签名策略包尚未提供 app_search 官方入口")
