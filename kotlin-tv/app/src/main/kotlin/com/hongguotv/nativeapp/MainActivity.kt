@@ -477,7 +477,7 @@ class MainActivity : Activity() {
     private var startupApplied = false
     private var settingsAccountStatus: TextView? = null
     private var settingsGroup = 0
-    private val settingsPositions = IntArray(7)
+    private val settingsPositions = IntArray(8)
     private var settingsSidebar = emptyList<View>()
     private var settingsRows = emptyList<View>()
     private var page = 1
@@ -2703,11 +2703,14 @@ class MainActivity : Activity() {
                 7 -> {
                     val selectedSource = dramaSearchSettings.source()
                     content.addView(text(
-                        "找剧只使用你选定的一个官方来源，不会把两个来源的结果混在一起，也不会在失败时偷偷切换来源。OpenHongguo 推荐目录仍是独立浏览入口。",
+                        "找劇只會使用你選擇的一個官方來源，不會合併兩邊結果，也不會在失敗時自動切換。OpenHongguo 推薦目錄仍是獨立瀏覽入口。",
                         14f, muted,
                     ).apply { setPadding(0, 0, 0, dp(12)) })
                     lateinit var searchSource: TextView
-                    searchSource = setting("当前找剧方式 · ${selectedSource.title}") {
+                    val sourceDescription = text(selectedSource.description, 13f, muted).apply {
+                        setPadding(dp(20), 0, dp(12), dp(12))
+                    }
+                    searchSource = setting("目前找劇方式 · ${selectedSource.title}") {
                         val options = DramaSearchSource.values()
                         tvTools.choose(
                             title = "选择找剧方式",
@@ -2716,21 +2719,22 @@ class MainActivity : Activity() {
                             onChoice = { choice ->
                                 val next = options.getOrNull(choice) ?: DramaSearchSource.APP_DYNAMIC
                                 dramaSearchSettings.select(next)
-                                searchSource.text = "当前找剧方式 · ${next.title}"
+                                searchSource.text = "目前找劇方式 · ${next.title}"
+                                sourceDescription.text = next.description
                                 // Discard cached results so returning to the search tab reloads page 1
                                 // using the newly selected provider.
                                 tabState.remove(7)
-                                Toast.makeText(this, "已切换为${next.title}，下次进入找剧时生效", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(this, "已切換為${next.title}，下次進入找劇時生效", Toast.LENGTH_SHORT).show()
                             },
                             selected = options.indexOf(dramaSearchSettings.source()).coerceAtLeast(0),
                         )
                     }
-                    content.addView(text(selectedSource.description, 13f, muted).apply {
-                        setPadding(dp(20), 0, dp(12), dp(12))
-                    })
-                    setting("恢复默认找剧方式（官方 App 动态策略）") {
+                    content.addView(sourceDescription)
+                    setting("恢復預設找劇方式（官方 App 動態策略）") {
                         dramaSearchSettings.reset()
-                        searchSource.text = "当前找剧方式 · ${dramaSearchSettings.source().title}"
+                        val defaultSource = dramaSearchSettings.source()
+                        searchSource.text = "目前找劇方式 · ${defaultSource.title}"
+                        sourceDescription.text = defaultSource.description
                         tabState.remove(7)
                     }
                 }
