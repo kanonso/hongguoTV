@@ -62,3 +62,12 @@ internal fun searchWithSelectedSource(
     DramaSearchSource.APP_DYNAMIC -> appDynamic()
     DramaSearchSource.OFFICIAL_WEBSITE -> officialWebsite()
 }
+
+/** Website autocomplete is available only in website mode; App mode stays on local history. */
+internal fun suggestionsWithSelectedSource(
+    source: DramaSearchSource,
+    officialWebsiteSuggestions: () -> List<String>,
+): List<String> = when (source) {
+    DramaSearchSource.APP_DYNAMIC -> emptyList()
+    DramaSearchSource.OFFICIAL_WEBSITE -> officialWebsiteSuggestions()
+}
