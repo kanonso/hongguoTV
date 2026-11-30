@@ -62,6 +62,30 @@ class DramaSearchSettingsTest {
     }
 
     @Test
+    fun appModeDoesNotCallWebsiteAutocomplete() {
+        var websiteCalls = 0
+        val suggestions = suggestionsWithSelectedSource(DramaSearchSource.APP_DYNAMIC) {
+            websiteCalls++
+            listOf("官網聯想詞")
+        }
+
+        assertEquals(emptyList<String>(), suggestions)
+        assertEquals(0, websiteCalls)
+    }
+
+    @Test
+    fun websiteModeUsesWebsiteAutocomplete() {
+        var websiteCalls = 0
+        val suggestions = suggestionsWithSelectedSource(DramaSearchSource.OFFICIAL_WEBSITE) {
+            websiteCalls++
+            listOf("官網聯想詞")
+        }
+
+        assertEquals(listOf("官網聯想詞"), suggestions)
+        assertEquals(1, websiteCalls)
+    }
+
+    @Test
     fun unknownStoredValueSafelyDefaultsToOfficialAppStrategy() {
         val context = RuntimeEnvironment.getApplication<Context>()
         context.getSharedPreferences("drama-search-settings", Context.MODE_PRIVATE)
