@@ -379,18 +379,17 @@ internal class TvDownloadManager(
             if (failure == null) {
                 DownloadExportFolders.pruneEmpty(app, removed.destinationUri)
             }
+            val deletionError = failure
             synchronized(lock) {
-                if (failure == null) {
+                if (deletionError == null) {
                     tasks.remove(id)
-                } else {
-                    tasks[id]?.let { current ->
-                        tasks[id] = removed.copy(error = failure, status = removed.status)
-                    }
+                } else if (tasks.containsKey(id)) {
+                    tasks[id] = removed.copy(error = deletionError, status = removed.status)
                 }
                 persistLocked()
             }
             publish()
-            onComplete(failure)
+            onComplete(deletionError)
         }
         runCatching { controlExecutor.execute(cleanup) }.onFailure { cleanup() }
     }
