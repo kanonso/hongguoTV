@@ -123,15 +123,16 @@ internal object DownloadExportFolders {
         }
         val document = runCatching { DocumentFile.fromSingleUri(context, fileUri) }.getOrNull()
             ?: return false
-        if (document.exists() && !runCatching { document.delete() }.getOrDefault(false)) return false
+        val fileExists = runCatching { document.exists() }.getOrElse { return false }
+        if (fileExists && !runCatching { document.delete() }.getOrDefault(false)) return false
 
         val namedFolder = runCatching { root.findFile(safeDramaFolderName(seriesTitle)) }.getOrNull()
         listOfNotNull(owningFolder, namedFolder).distinctBy { it.uri.toString() }.forEach { folder ->
             val empty = runCatching { folder.isDirectory && folder.listFiles().isEmpty() }.getOrDefault(false)
             if (empty) {
-                val name = folder.name.orEmpty()
+                val name = runCatching { folder.name.orEmpty() }.getOrDefault("")
                 if (!runCatching { folder.delete() }.getOrDefault(false)) return false
-                forget(context, name)
+                if (name.isNotBlank()) forget(context, name)
             }
         }
         return true
