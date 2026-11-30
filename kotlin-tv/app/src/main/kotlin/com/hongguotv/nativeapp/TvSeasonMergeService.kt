@@ -194,8 +194,10 @@ internal class TvSeasonMergeService : Service() {
                 if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
                 true
             } catch (failure: Exception) {
-                TvSeasonMergeState.write(context, "FAILED", safeTitle, inputPaths, destinationUri,
-                    error = failure.message ?: "無法啟動背景合併服務")
+                TvSeasonMergeState.write(
+                    context, "FAILED", safeTitle, inputPaths, destinationUri,
+                    error = failure.message ?: "無法啟動背景合併服務", presetId = preset.id,
+                )
                 false
             }
         }
@@ -384,8 +386,13 @@ internal class TvSeasonMergeService : Service() {
 
     private fun complete(uri: String, error: String) {
         val file = output
+        val exportSucceeded = uri.isNotBlank() && error.isBlank()
+        if (exportSucceeded && file?.exists() == true && !file.delete()) {
+            android.util.Log.w("HongguoTV", "Could not remove internal merge duplicate after SAF export")
+        }
+        val retainedPath = file?.takeIf { it.exists() }?.absolutePath.orEmpty()
         TvSeasonMergeState.write(this, "COMPLETED", current.title, current.inputPaths,
-            current.destinationUri, 100, file?.absolutePath.orEmpty(), uri, error,
+            current.destinationUri, 100, retainedPath, uri, error,
             current.presetId,
         )
         // Remove original queue entries and their two staged/exported copies only after there is
