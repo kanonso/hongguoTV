@@ -101,6 +101,7 @@ internal object DownloadExportFolders {
         preferences(context).edit().putStringSet(KEY, names).apply()
     }
 
+    @Synchronized
     fun deleteExportedFile(
         context: Context,
         treeUriText: String,
@@ -129,7 +130,8 @@ internal object DownloadExportFolders {
             val empty = runCatching { folder.isDirectory && folder.listFiles().isEmpty() }.getOrDefault(false)
             if (empty) {
                 val name = folder.name.orEmpty()
-                if (runCatching { folder.delete() }.getOrDefault(false)) forget(context, name)
+                if (!runCatching { folder.delete() }.getOrDefault(false)) return false
+                forget(context, name)
             }
         }
         return true
