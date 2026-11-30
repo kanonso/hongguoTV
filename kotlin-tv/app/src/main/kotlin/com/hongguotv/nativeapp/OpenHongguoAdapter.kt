@@ -23,25 +23,29 @@ import java.io.IOException
  * All calls are made by the caller's background executor; this class bridges its suspend API
  * without blocking the Android main thread.
  */
+internal fun probeOpenHongguoNativeLibrary(loadLibrary: () -> Unit): Throwable? =
+    runCatching(loadLibrary).exceptionOrNull()
+
 internal class OpenHongguoAdapter(context: Context) {
     private val appContext = context.applicationContext
 
     /**
-     * The upstream SDK is a gomobile AAR and loads libgojni.so before its Kotlin API can be used.
-     * Robolectric/JVM tests do not load Android ABI libraries, so keep that native boundary out
-     * of host-side tests and expose the real device capability to source settings.
+     * Probe with Android's linker, not nativeLibraryDir. On API 23+ a correctly packaged
+     * uncompressed/aligned .so may load directly from the APK without an extracted file.
      */
+    private val nativeLoadFailure: Throwable? by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        probeOpenHongguoNativeLibrary { System.loadLibrary("gojni") }
+    }
+
     internal val isRuntimeAvailable: Boolean
-        get() = runCatching {
-            val directory = appContext.applicationInfo.nativeLibraryDir
-            !directory.isNullOrBlank() &&
-                java.io.File(directory, System.mapLibraryName("gojni")).isFile
-        }.getOrDefault(false)
+        get() = nativeLoadFailure == null
 
     private fun requireRuntime() {
-        if (!isRuntimeAvailable) {
-            throw IOException("openhongguo Android SDK 原生执行库未载入")
-        }
+        val failure = nativeLoadFailure ?: return
+        throw IOException(
+            "openhongguo Android SDK 原生函式庫載入失敗：${failure.message ?: failure.javaClass.simpleName}",
+            failure,
+        )
     }
 
     private val client: OpenhongguoClient by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
