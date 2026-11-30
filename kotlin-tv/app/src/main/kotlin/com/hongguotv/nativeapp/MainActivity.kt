@@ -2806,8 +2806,25 @@ class MainActivity : Activity() {
                 downloadManager.downloadDirectoryUri()?.let { putExtra(DocumentsContract.EXTRA_INITIAL_URI, it) }
             }
         }
+        // Some Android TV firmware images omit DocumentsUI entirely. Check before
+        // launching to avoid Android's generic "no app can perform this action" toast.
+        // Downloads remain usable in app-private storage when no export picker exists.
+        if (picker.resolveActivity(packageManager) == null) {
+            tvTools.info(
+                "此電視不支援選擇外部資料夾",
+                "此裝置沒有可用的系統資料夾選擇器。下載仍會保存於 hongguoTV 應用程式私有空間，並可在「下載管理」中播放及管理；外部 USB 匯出功能暫不可用。",
+                root,
+            )
+            return
+        }
         runCatching { startActivityForResult(picker, DOWNLOAD_DIRECTORY_REQUEST_CODE) }
-            .onFailure { tvTools.info("選擇下載目錄失敗", "此裝置沒有可用的系統資料夾選擇器。", root) }
+            .onFailure {
+                tvTools.info(
+                    "選擇下載目錄失敗",
+                    "系統資料夾選擇器無法啟動。下載仍會保存於應用程式私有空間。",
+                    root,
+                )
+            }
     }
 
     private fun playDownloadedTask(task: TvDownloadTask) {
