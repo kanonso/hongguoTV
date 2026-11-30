@@ -336,26 +336,61 @@ internal class TvDownloadManager(
         }
     }
 
-    fun remove(id: String, deleteFile: Boolean = false) {
+    fun remove(
+        id: String,
+        deleteFile: Boolean = false,
+        onComplete: (String?) -> Unit = {},
+    ) {
         val removed = synchronized(lock) {
             val task = tasks[id] ?: return
-            if (task.status == TvDownloadStatus.DOWNLOADING) return
-            tasks.remove(id)
+            if (task.status in setOf(TvDownloadStatus.DOWNLOADING, TvDownloadStatus.PENDING)) return
+            if (deleteFile) {
+                // Keep the record visible while disk/SAF deletion runs, and restore it on failure
+                // so the user can retry instead of losing the only reference to an undeleted file.
+                tasks[id] = task.copy(status = TvDownloadStatus.CANCELLED, error = "正在刪除檔案…")
+            } else {
+                tasks.remove(id)
+            }
             persistLocked()
             task
         }
         publish()
         val cleanup = {
+            var failure: String? = null
             if (removed.mediaFormat == "hls") {
-                hlsStore.remove(id)
+                runCatching { hlsStore.remove(id) }
+                    .onFailure { failure = "無法刪除 HLS 離線快取：${it.message.orEmpty()}" }
             } else if (deleteFile) {
-                File(removed.filePath).delete()
-                DownloadExportFolders.deleteExportedFile(
+                val privateFile = File(removed.filePath)
+                if (privateFile.exists() && !privateFile.delete()) {
+                    failure = "無法刪除 App 內下載檔案"
+                }
+                val exportedDeleted = DownloadExportFolders.deleteExportedFile(
                     app, removed.destinationUri, removed.exportedUri, removed.seriesTitle,
                 )
+                if (!exportedDeleted && failure == null) {
+                    failure = "無法刪除所選資料夾中的 MP4；請確認 SAF 資料夾權限"
+                }
             }
-            File(removed.filePath + ".part").delete()
-            DownloadExportFolders.pruneEmpty(app, removed.destinationUri)
+            val partial = File(removed.filePath + ".part")
+            if (partial.exists() && !partial.delete() && failure == null) {
+                failure = "無法刪除下載暫存檔"
+            }
+            if (failure == null) {
+                DownloadExportFolders.pruneEmpty(app, removed.destinationUri)
+            }
+            synchronized(lock) {
+                if (failure == null) {
+                    tasks.remove(id)
+                } else {
+                    tasks[id]?.let { current ->
+                        tasks[id] = removed.copy(error = failure, status = removed.status)
+                    }
+                }
+                persistLocked()
+            }
+            publish()
+            onComplete(failure)
         }
         runCatching { controlExecutor.execute(cleanup) }.onFailure { cleanup() }
     }
