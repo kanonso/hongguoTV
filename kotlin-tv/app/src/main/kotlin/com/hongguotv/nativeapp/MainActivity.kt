@@ -3001,7 +3001,22 @@ class MainActivity : Activity() {
         baseUrl.requestFocus()
     }
 
-    private fun mergeDownloadedSeries(seriesTasks: List<TvDownloadTask>) {
+    private fun chooseSeasonMergePreset(seriesTasks: List<TvDownloadTask>) {
+        val presets = TvSeasonMergePreset.values()
+        val labels = presets.map { it.title }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("選擇合併畫質與檔案大小")
+            .setItems(labels) { _, index ->
+                presets.getOrNull(index)?.let { mergeDownloadedSeries(seriesTasks, it.id) }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun mergeDownloadedSeries(
+        seriesTasks: List<TvDownloadTask>,
+        presetId: String = TvSeasonMergePreset.COMPACT.id,
+    ) {
         if (TvSeasonMergeState.isBusy(this)) {
             Toast.makeText(this, "已有背景合併任務正在進行", Toast.LENGTH_SHORT).show()
             return
@@ -3022,6 +3037,7 @@ class MainActivity : Activity() {
             title,
             mergeable.map(::encodeDownloadMergeInput),
             downloadManager.downloadDirectoryUri()?.toString().orEmpty(),
+            presetId,
         )
         Toast.makeText(
             this,
@@ -3068,7 +3084,7 @@ class MainActivity : Activity() {
         fun renderMergeStatus() {
             mergeStatusPanel.removeAllViews()
             val state = TvSeasonMergeState.read(this)
-            if (state.status !in setOf("QUEUED", "RUNNING", "FAILED", "INTERRUPTED")) return
+            if (state.status !in setOf("QUEUED", "RUNNING", "FAILED", "INTERRUPTED", "COMPLETED")) return
             val panel = column().apply {
                 setPadding(dp(12), dp(10), dp(12), dp(10))
                 background = TvVisual.panel(this@MainActivity)
@@ -3078,6 +3094,7 @@ class MainActivity : Activity() {
                 "RUNNING" -> "背景合併中 · ${state.progress}%"
                 "FAILED" -> "背景合併失敗"
                 "INTERRUPTED" -> "背景合併中斷"
+                "COMPLETED" -> "合併完成 · ${TvSeasonMergePreset.fromId(state.presetId).title}"
                 else -> state.status
             }
             panel.addView(text("$statusTitle · ${state.title}", 14f).apply { setTypeface(null, Typeface.BOLD) })
@@ -3112,6 +3129,26 @@ class MainActivity : Activity() {
                         }
                     }
                     mergeAction("清除錯誤記錄") { TvSeasonMergeState.clear(this@MainActivity); renderMergeStatus() }
+                }
+                "COMPLETED" -> {
+                    val output = java.io.File(state.outputPath)
+                    val size = if (output.isFile) " · ${formatDownloadBytes(output.length())}" else ""
+                    panel.addView(text("合併檔案$size", 12f, muted).apply { setPadding(0, dp(4), 0, dp(4)) })
+                    mergeAction("開啟合併影片") { openSeasonMergeOutput() }
+                    mergeAction("刪除合併檔") {
+                        AlertDialog.Builder(this@MainActivity)
+                            .setTitle("刪除合併影片？")
+                            .setMessage("會刪除 App 內合併檔及所選資料夾中的合併副本，不會刪除其他影片。")
+                            .setNegativeButton("取消", null)
+                            .setPositiveButton("刪除") { _, _ ->
+                                val failure = TvSeasonMergeState.deleteOutput(this@MainActivity)
+                                if (failure != null) {
+                                    Toast.makeText(this@MainActivity, failure, Toast.LENGTH_LONG).show()
+                                }
+                                renderMergeStatus()
+                            }
+                            .show()
+                    }
                 }
             }
             panel.addView(actions)
@@ -3176,7 +3213,7 @@ class MainActivity : Activity() {
                         minHeight = dp(40)
                         tag = "download-action:merge:${sample.source}:${sample.seriesKey.ifBlank { sample.seriesId }}"
                         focusStyle(this)
-                        setOnClickListener { mergeDownloadedSeries(ordered) }
+                        setOnClickListener { chooseSeasonMergePreset(ordered) }
                     }
                     if (firstAction == null) firstAction = mergeButton
                     header.addView(mergeButton, lp(-2, -2).apply { leftMargin = dp(8) })
