@@ -1333,7 +1333,14 @@ class MainActivity : Activity() {
                     searchDraft ?: query,
                     library.searches().map { it.query },
                     nav[tab],
-                    repository::searchSuggestions,
+                    { keyword ->
+                        if (dramaSearchSettings.source() == DramaSearchSource.OFFICIAL_WEBSITE) {
+                            repository.searchSuggestions(keyword)
+                        } else {
+                            // App dynamic mode does not silently fetch website autocomplete.
+                            emptyList()
+                        }
+                    },
                     ::runSearch,
 
                 )
@@ -2703,7 +2710,7 @@ class MainActivity : Activity() {
                 7 -> {
                     val selectedSource = dramaSearchSettings.source()
                     content.addView(text(
-                        "找劇只會使用你選擇的一個官方來源，不會合併兩邊結果，也不會在失敗時自動切換。OpenHongguo 推薦目錄仍是獨立瀏覽入口。",
+                        "找劇只會使用你選擇的一個官方來源，不會合併兩邊結果，也不會在失敗時自動切換。官網模式使用官網聯想詞；App 動態策略模式使用本機搜尋歷史。OpenHongguo 推薦目錄仍是獨立瀏覽入口。",
                         14f, muted,
                     ).apply { setPadding(0, 0, 0, dp(12)) })
                     lateinit var searchSource: TextView
