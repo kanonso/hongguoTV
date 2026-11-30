@@ -3218,7 +3218,7 @@ class MainActivity : Activity() {
                     if (firstAction == null) firstAction = mergeButton
                     header.addView(mergeButton, lp(-2, -2).apply { leftMargin = dp(8) })
                 }
-                if (ordered.none { it.status == TvDownloadStatus.DOWNLOADING }) {
+                if (ordered.none { it.status in setOf(TvDownloadStatus.PENDING, TvDownloadStatus.DOWNLOADING) }) {
                     val deleteGroupButton = Button(this).apply {
                         text = "刪除整組"
                         isFocusable = true
@@ -3233,7 +3233,13 @@ class MainActivity : Activity() {
                                 .setMessage("會移除本組下載紀錄、App 內影片與已匯出的 MP4；不會影響其他劇集。")
                                 .setNegativeButton("取消", null)
                                 .setPositiveButton("刪除") { _, _ ->
-                                    ordered.forEach { downloadManager.remove(it.id, deleteFile = true) }
+                                    ordered.forEach { task ->
+                                        downloadManager.remove(task.id, deleteFile = true) { failure ->
+                                            if (failure != null) main.post {
+                                                Toast.makeText(this@MainActivity, failure, Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                    }
                                 }
                                 .show()
                         }
@@ -3291,7 +3297,13 @@ class MainActivity : Activity() {
                         }
                         TvDownloadStatus.COMPLETED -> {
                             action("本机连续播放", "download-action:${task.id}:play") { playDownloadedTask(task) }
-                            action("删除文件", "download-action:${task.id}:delete") { downloadManager.remove(task.id, deleteFile = true) }
+                            action("删除文件", "download-action:${task.id}:delete") {
+                                downloadManager.remove(task.id, deleteFile = true) { failure ->
+                                    if (failure != null) main.post {
+                                        Toast.makeText(this@MainActivity, failure, Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            }
                         }
                         TvDownloadStatus.CANCELLED -> action("移除记录", "download-action:${task.id}:remove") { downloadManager.remove(task.id) }
                     }
