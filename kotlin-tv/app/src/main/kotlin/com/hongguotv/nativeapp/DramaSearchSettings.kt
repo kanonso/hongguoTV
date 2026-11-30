@@ -2,6 +2,7 @@
 package com.hongguotv.nativeapp
 
 import android.content.Context
+import com.hongguotv.core.CatalogPage
 
 /** The two supported official search routes. Search never silently merges or swaps providers. */
 internal enum class DramaSearchSource(
@@ -50,4 +51,14 @@ internal class DramaSearchSettings(context: Context) {
             "恢復預設找劇來源失敗"
         }
     }
+}
+
+/** Executes exactly the selected official provider; the other provider is never a hidden fallback. */
+internal fun searchWithSelectedSource(
+    source: DramaSearchSource,
+    appDynamic: () -> CatalogPage,
+    officialWebsite: () -> CatalogPage,
+): CatalogPage = when (source) {
+    DramaSearchSource.APP_DYNAMIC -> appDynamic()
+    DramaSearchSource.OFFICIAL_WEBSITE -> officialWebsite()
 }
