@@ -92,6 +92,9 @@ class MainActivity : Activity() {
     private val playbackSourceSettings by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         PlaybackSourceSettings(applicationContext, openHongguoAdapter.isRuntimeAvailable, hongguoWebSdkSettings)
     }
+    private val dramaSearchSettings by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        DramaSearchSettings(applicationContext)
+    }
     // Application-scoped queue: downloads must not retain or depend on this Activity.
     private val downloadManagerDelegate = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         TvDownloadRuntime.get(applicationContext, schedulePending = true).also {
@@ -1486,7 +1489,7 @@ class MainActivity : Activity() {
                         when (requestTab) {
                             0 -> repository.home(requestPage, requestType)
                             2 -> repository.comicRanking(requestPage)
-                            else -> searchAllWithCommunity(requestQuery, requestPage)
+                            else -> searchBySelectedOfficialSource(requestQuery, requestPage)
                         }
                     result
                 },
@@ -2000,7 +2003,7 @@ class MainActivity : Activity() {
                         browser.append(emptyList(), false)
                     } else
                         work(
-                            { searchAllWithCommunity(requestQuery, nextPage) },
+                            { searchBySelectedOfficialSource(requestQuery, nextPage) },
                             { result ->
                                 if (continuousCatalog === browser) {
                                     val seen = catalog.mapTo(HashSet()) { it.id }
@@ -2428,7 +2431,7 @@ class MainActivity : Activity() {
         }
         scroll.addView(content, android.widget.FrameLayout.LayoutParams(-1, -2))
         layout.addView(scroll, lp(0, -1).apply { weight = 1f })
-        val categories = listOf("检查更新", "播放", "外观与操作", "账户", "关于应用", "播放来源", "下载管理")
+        val categories = listOf("检查更新", "播放", "外观与操作", "账户", "关于应用", "播放来源", "下载管理", "找剧来源")
         val entries = mutableListOf<View>()
         fun setting(label: String, action: () -> Unit): TextView {
             val view = SettingsValueView(this).apply {
@@ -2696,6 +2699,40 @@ class MainActivity : Activity() {
                         tvTools.info("下載目錄", downloadManager.downloadDirectoryInfo(), content)
                     }
                     setting("打開下載管理") { showDownloadManager() }
+                }
+                7 -> {
+                    val selectedSource = dramaSearchSettings.source()
+                    content.addView(text(
+                        "找剧只使用你选定的一个官方来源，不会把两个来源的结果混在一起，也不会在失败时偷偷切换来源。OpenHongguo 推荐目录仍是独立浏览入口。",
+                        14f, muted,
+                    ).apply { setPadding(0, 0, 0, dp(12)) })
+                    lateinit var searchSource: TextView
+                    searchSource = setting("当前找剧方式 · ${selectedSource.title}") {
+                        val options = DramaSearchSource.values()
+                        tvTools.choose(
+                            title = "选择找剧方式",
+                            labels = options.map { it.title },
+                            anchor = searchSource,
+                            onChoice = { choice ->
+                                val next = options.getOrNull(choice) ?: DramaSearchSource.APP_DYNAMIC
+                                dramaSearchSettings.select(next)
+                                searchSource.text = "当前找剧方式 · ${next.title}"
+                                // Discard cached results so returning to the search tab reloads page 1
+                                // using the newly selected provider.
+                                tabState.remove(7)
+                                Toast.makeText(this, "已切换为${next.title}，下次进入找剧时生效", Toast.LENGTH_SHORT).show()
+                            },
+                            selected = options.indexOf(dramaSearchSettings.source()).coerceAtLeast(0),
+                        )
+                    }
+                    content.addView(text(selectedSource.description, 13f, muted).apply {
+                        setPadding(dp(20), 0, dp(12), dp(12))
+                    })
+                    setting("恢复默认找剧方式（官方 App 动态策略）") {
+                        dramaSearchSettings.reset()
+                        searchSource.text = "当前找剧方式 · ${dramaSearchSettings.source().title}"
+                        tabState.remove(7)
+                    }
                 }
                 4 -> {
                     lateinit var about: TextView
@@ -3348,32 +3385,20 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Query the existing App + website search and the independent openhongguo anonymous SDK.
-     * If either provider fails, preserve the other provider's results and pagination.
+     * Use exactly one official search provider selected in Settings:
+     * the verified App dynamic strategy, or the public official website.
      */
-    private fun searchAllWithCommunity(query: String, requestedPage: Int): CatalogPage {
-        val primary = try {
-            Result.success(repository.search(query, requestedPage, ContentType.SHORT))
-        } catch (expired: SearchSessionExpiredException) {
-            throw expired
-        } catch (failure: Exception) {
-            if (failure is InterruptedException || Thread.currentThread().isInterrupted) throw failure
-            Result.failure(failure)
-        }
-        val community =
-            if (openHongguoAdapter.isRuntimeAvailable) {
-                runCatching { openHongguoAdapter.search(query, requestedPage) }
-            } else {
-                Result.success(CatalogPage(emptyList(), false))
+    private fun searchBySelectedOfficialSource(query: String, requestedPage: Int): CatalogPage {
+        return when (val source = dramaSearchSettings.source()) {
+            DramaSearchSource.APP_DYNAMIC -> {
+                Log.i("HongguoTV", "Drama search provider: ${source.id}")
+                repository.searchWithAppStrategy(query, requestedPage, ContentType.SHORT)
             }
-        if (primary.isFailure && community.isFailure) {
-            throw java.io.IOException("红果搜索来源暂时都不可用，请稍后重试", primary.exceptionOrNull())
+            DramaSearchSource.OFFICIAL_WEBSITE -> {
+                Log.i("HongguoTV", "Drama search provider: ${source.id}")
+                repository.searchAll(query, requestedPage, ContentType.SHORT)
+            }
         }
-        return CatalogSearchMerge.merge(
-            primary.getOrElse { CatalogPage(emptyList(), false) },
-            community.getOrElse { CatalogPage(emptyList(), false) },
-            query,
-        )
     }
 
     private fun saveSearchDraft() {
