@@ -2,6 +2,7 @@
 package com.hongguotv.nativeapp
 
 import android.content.Context
+import com.hongguotv.core.CatalogPage
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,6 +29,36 @@ class DramaSearchSettingsTest {
 
         first.select(DramaSearchSource.APP_DYNAMIC)
         assertEquals(DramaSearchSource.APP_DYNAMIC, DramaSearchSettings(context).source())
+    }
+
+    @Test
+    fun appModeCallsOnlyTheAppDynamicStrategyProvider() {
+        var appCalls = 0
+        var websiteCalls = 0
+
+        searchWithSelectedSource(
+            DramaSearchSource.APP_DYNAMIC,
+            appDynamic = { appCalls++; CatalogPage(emptyList(), false) },
+            officialWebsite = { websiteCalls++; CatalogPage(emptyList(), false) },
+        )
+
+        assertEquals(1, appCalls)
+        assertEquals(0, websiteCalls)
+    }
+
+    @Test
+    fun websiteModeCallsOnlyTheOfficialWebsiteProvider() {
+        var appCalls = 0
+        var websiteCalls = 0
+
+        searchWithSelectedSource(
+            DramaSearchSource.OFFICIAL_WEBSITE,
+            appDynamic = { appCalls++; CatalogPage(emptyList(), false) },
+            officialWebsite = { websiteCalls++; CatalogPage(emptyList(), false) },
+        )
+
+        assertEquals(0, appCalls)
+        assertEquals(1, websiteCalls)
     }
 
     @Test
