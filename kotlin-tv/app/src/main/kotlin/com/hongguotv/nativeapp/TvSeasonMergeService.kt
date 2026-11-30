@@ -404,9 +404,11 @@ internal class TvSeasonMergeService : Service() {
     private fun fail(message: String) {
         stopProgressPolling()
         output?.delete()
-        TvSeasonMergeState.write(this, "FAILED", current.title, current.inputPaths,
-            current.destinationUri, TvSeasonMergeState.read(this).progress, error = message,
-            presetId = current.presetId,
+        TvSeasonMergeState.write(
+            this, "FAILED", current.title, current.inputPaths,
+            current.destinationUri, TvSeasonMergeState.read(this).progress,
+            error = message, presetId = current.presetId,
+        )
         transformer = null
         stopServiceNow()
     }
