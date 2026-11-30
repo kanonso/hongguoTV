@@ -16,7 +16,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Process
 import androidx.documentfile.provider.DocumentFile
-import androidx.media3.common.Effects
+import androidx.media3.transformer.Effects
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
