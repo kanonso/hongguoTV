@@ -3389,16 +3389,17 @@ class MainActivity : Activity() {
      * the verified App dynamic strategy, or the public official website.
      */
     private fun searchBySelectedOfficialSource(query: String, requestedPage: Int): CatalogPage {
-        return when (val source = dramaSearchSettings.source()) {
-            DramaSearchSource.APP_DYNAMIC -> {
-                Log.i("HongguoTV", "Drama search provider: ${source.id}")
+        val source = dramaSearchSettings.source()
+        Log.i("HongguoTV", "Drama search provider: ${source.id}")
+        return searchWithSelectedSource(
+            source,
+            appDynamic = {
                 repository.searchWithAppStrategy(query, requestedPage, ContentType.SHORT)
-            }
-            DramaSearchSource.OFFICIAL_WEBSITE -> {
-                Log.i("HongguoTV", "Drama search provider: ${source.id}")
+            },
+            officialWebsite = {
                 repository.searchAll(query, requestedPage, ContentType.SHORT)
-            }
-        }
+            },
+        )
     }
 
     private fun saveSearchDraft() {
