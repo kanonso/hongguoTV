@@ -379,7 +379,10 @@ internal fun openStream(
                 throw failure
             lastFailure?.addSuppressed(failure)
             if (lastFailure == null) lastFailure = failure
-            Log.i("HongguoTV", "Playback source '$source' unavailable; trying next enabled source")
+            Log.i(
+                "HongguoTV",
+                "Playback source '$source' failed (${failure.javaClass.simpleName}); trying next enabled source",
+            )
         }
     }
     throw (lastFailure ?: IOException("没有启用可用的播放来源")).apply {
