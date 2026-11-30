@@ -5,7 +5,7 @@ import android.content.Context
 
 /**
  * TV playback source preferences. The order is persisted independently from the app account/profile.
- * The SDK helper is intentionally marked unavailable until an Android-native adapter exists.
+ * The hongguo-web helper is a configured self-hosted HTTP endpoint; it is not bundled as an APK runtime.
  */
 internal class PlaybackSourceSettings(
     context: Context,
@@ -29,8 +29,8 @@ internal class PlaybackSourceSettings(
             return listOf(
                 Source(
                     "openhongguo",
-                    "openhongguo 社區 Android SDK",
-                    "按紅果原始 seriesId 批次查詢；只接受同系列、集數完整連續且可播放的目錄，不做劇名模糊映射",
+                    "openhongguo 社區 SDK（固定版 0.4.1 Android AAR）",
+                    "使用獨立匿名設備檔案；按原始 seriesId 查詢，只接受同系列、集數完整連續的目錄，不做模糊 ID 映射",
                     openHongguoAvailable,
                     openHongguoAvailable,
                 ),
@@ -41,7 +41,7 @@ internal class PlaybackSourceSettings(
                     helperConfigured,
                     helperConfigured,
                 ),
-                Source("app", "官方 App 播放來源", "使用目前原生 App 簽名播放模型與 TV 相容性處理；遠端策略包更新仍待移植", true, true),
+                Source("app", "官方 App 動態策略", "使用已驗簽的專案策略包，依允許路由、欄位與簽名族呼叫官方 App 播放模型", true, true),
                 Source("web", "官網公開 MP4", "官方公開完整 MP4 兜底；畫質可能較低", true, true),
             )
         }
