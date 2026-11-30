@@ -1334,11 +1334,8 @@ class MainActivity : Activity() {
                     library.searches().map { it.query },
                     nav[tab],
                     { keyword ->
-                        if (dramaSearchSettings.source() == DramaSearchSource.OFFICIAL_WEBSITE) {
+                        suggestionsWithSelectedSource(dramaSearchSettings.source()) {
                             repository.searchSuggestions(keyword)
-                        } else {
-                            // App dynamic mode does not silently fetch website autocomplete.
-                            emptyList()
                         }
                     },
                     ::runSearch,
