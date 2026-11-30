@@ -16,9 +16,11 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Process
 import androidx.documentfile.provider.DocumentFile
+import androidx.media3.common.Effects
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.Presentation
 import androidx.media3.transformer.AudioEncoderSettings
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
@@ -34,6 +36,23 @@ import java.io.IOException
 import java.util.concurrent.Executors
 import org.json.JSONArray
 
+internal enum class TvSeasonMergePreset(
+    val id: String,
+    val title: String,
+    val height: Int,
+    val videoBitrate: Int,
+    val audioBitrate: Int,
+) {
+    COMPACT("compact", "省空間 · 480p", 480, 450_000, 48_000),
+    BALANCED("balanced", "均衡 · 720p", 720, 850_000, 64_000),
+    HIGH("high", "清晰 · 1080p", 1080, 1_500_000, 96_000);
+
+    companion object {
+        fun fromId(id: String): TvSeasonMergePreset =
+            values().firstOrNull { it.id == id } ?: COMPACT
+    }
+}
+
 internal data class TvSeasonMergeSnapshot(
     val status: String,
     val title: String,
@@ -43,6 +62,7 @@ internal data class TvSeasonMergeSnapshot(
     val destinationUri: String,
     val error: String,
     val inputPaths: List<String>,
+    val presetId: String = TvSeasonMergePreset.COMPACT.id,
 )
 
 internal object TvSeasonMergeState {
@@ -64,6 +84,7 @@ internal object TvSeasonMergeState {
             destinationUri = p.getString("destination_uri", "").orEmpty(),
             error = p.getString("error", "").orEmpty(),
             inputPaths = paths,
+            presetId = p.getString("preset_id", TvSeasonMergePreset.COMPACT.id).orEmpty(),
         )
     }
 
@@ -81,6 +102,7 @@ internal object TvSeasonMergeState {
         outputPath: String = "",
         outputUri: String = "",
         error: String = "",
+        presetId: String = TvSeasonMergePreset.COMPACT.id,
     ) {
         val json = JSONArray().apply { paths.forEach { put(it) } }
         prefs(context).edit()
@@ -92,7 +114,39 @@ internal object TvSeasonMergeState {
             .putString("output_path", outputPath)
             .putString("output_uri", outputUri)
             .putString("error", error.take(500))
+            .putString("preset_id", TvSeasonMergePreset.fromId(presetId).id)
             .apply()
+    }
+
+    /**
+     * Delete only the merged output owned by this app, plus its SAF export.
+     * Source episodes are handled separately after a successful merge.
+     */
+    fun deleteOutput(context: Context): String? {
+        val state = read(context)
+        return try {
+            val root = File(context.filesDir, "downloads/merged").canonicalFile
+            if (state.outputPath.isNotBlank()) {
+                val candidate = File(state.outputPath).canonicalFile
+                if (!candidate.path.startsWith(root.path + File.separator)) {
+                    throw IOException("合併檔路徑不在 App 合併目錄內，為安全起見拒絕刪除")
+                }
+                if (candidate.exists() && !candidate.delete()) {
+                    throw IOException("無法刪除 App 內合併檔")
+                }
+            }
+            if (state.outputUri.isNotBlank() &&
+                !DownloadExportFolders.deleteExportedFile(
+                    context, state.destinationUri, state.outputUri, state.title,
+                )
+            ) {
+                throw IOException("無法刪除所選資料夾中的合併檔；請確認資料夾權限")
+            }
+            clear(context)
+            null
+        } catch (failure: Exception) {
+            failure.message ?: "刪除合併檔失敗"
+        }
     }
 
     fun updateProgress(context: Context, progress: Int) {
@@ -115,20 +169,26 @@ internal class TvSeasonMergeService : Service() {
         private const val EXTRA_TITLE = "merge_title"
         private const val EXTRA_PATHS = "merge_paths"
         private const val EXTRA_DESTINATION = "merge_destination"
+        private const val EXTRA_PRESET = "merge_preset"
 
         fun start(
             context: Context,
             title: String,
             inputPaths: List<String>,
             destinationUri: String,
+            presetId: String = TvSeasonMergePreset.COMPACT.id,
         ): Boolean {
             if (inputPaths.size < 2 || TvSeasonMergeState.isBusy(context)) return false
             val safeTitle = title.trim().take(80).ifBlank { "短劇" }
-            TvSeasonMergeState.write(context, "QUEUED", safeTitle, inputPaths, destinationUri)
+            val preset = TvSeasonMergePreset.fromId(presetId)
+            TvSeasonMergeState.write(
+                context, "QUEUED", safeTitle, inputPaths, destinationUri, presetId = preset.id,
+            )
             val intent = Intent(context, TvSeasonMergeService::class.java).apply {
                 putExtra(EXTRA_TITLE, safeTitle)
                 putStringArrayListExtra(EXTRA_PATHS, ArrayList(inputPaths))
                 putExtra(EXTRA_DESTINATION, destinationUri)
+                putExtra(EXTRA_PRESET, preset.id)
             }
             return try {
                 if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
@@ -150,7 +210,7 @@ internal class TvSeasonMergeService : Service() {
         fun retry(context: Context): Boolean {
             val state = TvSeasonMergeState.read(context)
             if (state.inputPaths.size < 2 || state.status in setOf("QUEUED", "RUNNING")) return false
-            return start(context, state.title, state.inputPaths, state.destinationUri)
+            return start(context, state.title, state.inputPaths, state.destinationUri, state.presetId)
         }
     }
 
@@ -182,11 +242,14 @@ internal class TvSeasonMergeService : Service() {
         val title = intent?.getStringExtra(EXTRA_TITLE) ?: saved.title
         val paths = intent?.getStringArrayListExtra(EXTRA_PATHS) ?: ArrayList(saved.inputPaths)
         val destination = intent?.getStringExtra(EXTRA_DESTINATION) ?: saved.destinationUri
+        val presetId = TvSeasonMergePreset.fromId(
+            intent?.getStringExtra(EXTRA_PRESET) ?: saved.presetId,
+        ).id
         if (paths.size < 2 || title.isBlank()) {
             fail("合併任務資料不完整")
             return START_NOT_STICKY
         }
-        current = TvSeasonMergeSnapshot("RUNNING", title, 0, "", "", destination, "", paths)
+        current = TvSeasonMergeSnapshot("RUNNING", title, 0, "", "", destination, "", paths, presetId)
         started = true
         runMerge()
         return START_STICKY
@@ -200,19 +263,34 @@ internal class TvSeasonMergeService : Service() {
             val safeTitle = safeDramaFolderName(current.title)
             val outDir = File(downloadRoot, "merged").apply { if (!exists() && !mkdirs()) throw IOException("無法建立合併目錄") }
             output = File(outDir, "${safeTitle}_合併_${System.currentTimeMillis()}.mp4")
-            TvSeasonMergeState.write(this, "RUNNING", current.title, current.inputPaths,
-                current.destinationUri, outputPath = output!!.absolutePath)
+            TvSeasonMergeState.write(
+                this, "RUNNING", current.title, current.inputPaths, current.destinationUri,
+                outputPath = output!!.absolutePath, presetId = current.presetId,
+            )
+            val preset = TvSeasonMergePreset.fromId(current.presetId)
             val edited = inputs.map { input ->
-                EditedMediaItem.Builder(MediaItem.fromUri(input.uri)).build()
+                EditedMediaItem.Builder(MediaItem.fromUri(input.uri))
+                    .setEffects(
+                        Effects(
+                            emptyList(),
+                            listOf(Presentation.createForHeight(preset.height)),
+                        ),
+                    )
+                    .build()
             }
             val composition = Composition.Builder(
                 listOf(EditedMediaItemSequence.Builder(edited).build())
             ).build()
-            // Request a compact AVC/AAC export rather than the device default high-bitrate output.
-            // Hardware encoders may override requested rates to avoid unsupported configurations.
+            // Rescale each episode and request the selected AVC/AAC bitrate preset. Hardware
+            // encoders may still choose a nearby supported rate, so actual output size is reported
+            // from the completed file rather than promised from the requested bitrate.
             val encoderFactory = DefaultEncoderFactory.Builder(this)
-                .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(1_000_000).build())
-                .setRequestedAudioEncoderSettings(AudioEncoderSettings.Builder().setBitrate(64_000).build())
+                .setRequestedVideoEncoderSettings(
+                    VideoEncoderSettings.Builder().setBitrate(preset.videoBitrate).build(),
+                )
+                .setRequestedAudioEncoderSettings(
+                    AudioEncoderSettings.Builder().setBitrate(preset.audioBitrate).build(),
+                )
                 .build()
             val worker = Transformer.Builder(this)
                 .setEncoderFactory(encoderFactory)
@@ -307,7 +385,17 @@ internal class TvSeasonMergeService : Service() {
     private fun complete(uri: String, error: String) {
         val file = output
         TvSeasonMergeState.write(this, "COMPLETED", current.title, current.inputPaths,
-            current.destinationUri, 100, file?.absolutePath.orEmpty(), uri, error)
+            current.destinationUri, 100, file?.absolutePath.orEmpty(), uri, error,
+            current.presetId,
+        )
+        // Remove original queue entries and their two staged/exported copies only after there is
+        // a usable merged output and its selected-folder export (when requested) succeeded.
+        if (error.isBlank() && (file?.isFile == true || uri.isNotBlank())) {
+            current.inputPaths.mapNotNull(::decodeDownloadMergeTaskId).distinct().forEach { taskId ->
+                runCatching { TvDownloadRuntime.get(applicationContext).remove(taskId, deleteFile = true) }
+                    .onFailure { android.util.Log.w("HongguoTV", "Merged source cleanup failed", it) }
+            }
+        }
         // Do not leave a completed notification in the Android notification shade.
         transformer = null
         stopServiceNow()
@@ -317,7 +405,8 @@ internal class TvSeasonMergeService : Service() {
         stopProgressPolling()
         output?.delete()
         TvSeasonMergeState.write(this, "FAILED", current.title, current.inputPaths,
-            current.destinationUri, TvSeasonMergeState.read(this).progress, error = message)
+            current.destinationUri, TvSeasonMergeState.read(this).progress, error = message,
+            presetId = current.presetId,
         transformer = null
         stopServiceNow()
     }
@@ -328,7 +417,7 @@ internal class TvSeasonMergeService : Service() {
         transformer = null
         output?.delete()
         TvSeasonMergeState.write(this, "CANCELLED", current.title, current.inputPaths,
-            current.destinationUri, error = "使用者已取消")
+            current.destinationUri, error = "使用者已取消", presetId = current.presetId)
         stopServiceNow()
     }
 
@@ -338,7 +427,8 @@ internal class TvSeasonMergeService : Service() {
         transformer = null
         output?.delete()
         TvSeasonMergeState.write(this, "INTERRUPTED", current.title, current.inputPaths,
-            current.destinationUri, error = "背景合併遭系統中止，可在下載管理重新合併")
+            current.destinationUri, error = "背景合併遭系統中止，可在下載管理重新合併",
+            presetId = current.presetId)
         stopServiceNow()
     }
 
