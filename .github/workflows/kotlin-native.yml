@@ -28,6 +28,14 @@ jobs:
             ./kotlin-tv/gradlew -p kotlin-tv :core:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug -PlegacyAudio="$legacy" --console=plain
           done
           python3 kotlin-tv/tools/verify_audio_packages.py debug
+          # Check the non-legacy universal APK, including the SDK's ARM32 and ARM64 libgojni.so variants.
+          shopt -s nullglob
+          apks=(kotlin-tv/app/build/platform/outputs/apk/debug/*universal*.apk)
+          test "${#apks[@]}" -gt 0
+          for apk in "${apks[@]}"; do
+            "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$apk"
+            python3 kotlin-tv/tools/verify_16kb_native.py "$apk"
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
