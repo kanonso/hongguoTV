@@ -8,13 +8,16 @@ import android.content.Context
  * Existing installs default to automatic mode to preserve their previous behavior.
  */
 internal class PlaybackQualitySettings(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences(
-        "playback-quality-settings",
-        Context.MODE_PRIVATE,
-    )
+    private val app = context.applicationContext
+    private val prefs = app.getSharedPreferences("playback-quality-settings", Context.MODE_PRIVATE)
+    private val legacyLibraryPrefs = app.getSharedPreferences("native-library-v1", Context.MODE_PRIVATE)
 
+    /**
+     * Upgrade migration: older releases wrote a quality value only after the user selected one.
+     * Preserve that explicit choice as a lock; a fresh install with no saved quality stays Auto.
+     */
     var isLocked: Boolean
-        @Synchronized get() = prefs.getBoolean("locked", false)
+        @Synchronized get() = (prefs.all["locked"] as? Boolean) ?: (legacyLibraryPrefs.all["quality"] is Number)
         @Synchronized set(value) {
             check(prefs.edit().putBoolean("locked", value).commit()) {
                 "儲存清晰度模式失敗"
