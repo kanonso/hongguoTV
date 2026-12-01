@@ -20,6 +20,26 @@ class PlaybackQualitySettingsTest {
     }
 
     @Test
+    fun legacySavedQualityMigratesToAnExplicitLock() {
+        val context = RuntimeEnvironment.getApplication()
+        context.getSharedPreferences("native-library-v1", Context.MODE_PRIVATE)
+            .edit().putInt("quality", 1080).commit()
+
+        assertTrue(PlaybackQualitySettings(context).isLocked)
+    }
+
+    @Test
+    fun explicitAutomaticModeOverridesTheLegacyQualityMigration() {
+        val context = RuntimeEnvironment.getApplication()
+        context.getSharedPreferences("native-library-v1", Context.MODE_PRIVATE)
+            .edit().putInt("quality", 1080).commit()
+        context.getSharedPreferences("playback-quality-settings", Context.MODE_PRIVATE)
+            .edit().putBoolean("locked", false).commit()
+
+        assertFalse(PlaybackQualitySettings(context).isLocked)
+    }
+
+    @Test
     fun explicitQualityLockPersistsAcrossInstances() {
         val context = RuntimeEnvironment.getApplication()
         PlaybackQualitySettings(context).isLocked = true
