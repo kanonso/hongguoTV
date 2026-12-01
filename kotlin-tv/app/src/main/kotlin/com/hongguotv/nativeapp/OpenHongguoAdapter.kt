@@ -2,10 +2,12 @@
 package com.hongguotv.nativeapp
 
 import android.content.Context
+import android.os.Build
 import com.hongguotv.core.CatalogPage
 import com.hongguotv.core.Rendition
 import com.hongguotv.core.Series
 import com.hongguotv.core.StreamLadder
+import com.hongguotv.core.currentProcessHostAbi
 import dev.openhongguo.ClientOptions
 import dev.openhongguo.DiscoverOptions
 import dev.openhongguo.SeriesSummary as OpenHongguoSeriesSummary
@@ -39,6 +41,14 @@ internal class OpenHongguoAdapter(context: Context) {
 
     internal val isRuntimeAvailable: Boolean
         get() = nativeLoadFailure == null
+
+    /** ABI of this app process, not merely the CPU ABI of the physical device. */
+    internal val processAbi: String
+        get() {
+            val processIs64Bit = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && android.os.Process.is64Bit()
+            val processAbis = if (processIs64Bit) Build.SUPPORTED_64_BIT_ABIS else Build.SUPPORTED_32_BIT_ABIS
+            return currentProcessHostAbi(processAbis.firstOrNull() ?: System.getProperty("os.arch").orEmpty())
+        }
 
     /** Short device-visible linker diagnostic for support; never includes URLs or credentials. */
     internal val runtimeFailureSummary: String
