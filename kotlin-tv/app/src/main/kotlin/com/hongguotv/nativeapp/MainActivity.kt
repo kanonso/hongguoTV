@@ -2786,7 +2786,8 @@ class MainActivity : Activity() {
                         )
                         val fullText = buildString {
                             append("本原生应用以 GPL-3.0-only 发布。完整许可证与第三方许可文本随 APK assets/licenses 分发。\n")
-                            append("openhongguo Android SDK 0.4.1：Apache-2.0\n")
+                            append("openhongguo Android SDK ${BuildConfig.OPENHONGGUO_VERSION}：Apache-2.0\n")
+                            append("紅果 JS 站源模組 v${BuildConfig.HONGGUO_JS_MODULE_VERSION}：目前只追蹤上游版本，尚未接入 Android 宿主\n")
                             append("EdDSA-Java BloxBean patch 0.3.1：CC0 1.0\n")
                             append("jackotom/hongguo-drama：GPL-3.0\n\n")
                             names.forEach { name ->
