@@ -33,7 +33,7 @@ internal enum class DramaSearchSource(
     HONGGUO_JS_PENDING(
         "hongguo_js_pending",
         "紅果 JS 站源模組（待接入）",
-        "上游 sfytj/hongguo 模組已追蹤版本，但需先實作 24 個 host API、BigInt/ES Module 執行與媒體解析，目前不可用",
+        "上游 sfytj/hongguo 模組已追蹤版本，但需先實作 24 個 host API、BigInt/ES Module 執行與媒體解析；上游未提供明確 LICENSE，尚未打包，目前不可用",
     );
 
     companion object {
