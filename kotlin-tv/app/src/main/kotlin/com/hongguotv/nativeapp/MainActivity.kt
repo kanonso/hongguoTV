@@ -2614,7 +2614,7 @@ class MainActivity : Activity() {
                             val nativeFailure = if (id == "openhongguo" && !source.available)
                                 openHongguoAdapter.runtimeFailureSummary else ""
                             val description = source.description +
-                                if (nativeFailure.isNotBlank()) "\\nAndroid 載入診斷：$nativeFailure" else ""
+                                if (nativeFailure.isNotBlank()) "\nAndroid 載入診斷：$nativeFailure" else ""
                             copy.addView(text(description, 12f, if (source.available) muted else Color.rgb(208, 151, 84)))
                             row.addView(copy, lp(0, -2).apply { weight = 1f })
                             val state = when {
