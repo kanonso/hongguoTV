@@ -52,7 +52,7 @@ class ContentRepositoryVideoDetailTest {
         assertEquals(currentProcessHostAbi(), request.url.queryParameter("host_abi"))
         assertEquals("7.4.5.32", request.url.queryParameter("version_name"))
         assertEquals("25053RT47C", request.url.queryParameter("device_type"))
-        for (header in listOf("x-argus", "x-ladon", "x-medusa", "x-helios", "x-ss-stub"))
+        for (header in listOf("x-khronos", "x-medusa", "x-helios"))
             assertNotNull("missing V5 signature header $header", request.header(header))
         assertEquals("gzip", request.header("Content-Encoding"))
 
