@@ -63,7 +63,11 @@ private class DownloadStreamOpener(context: Context) {
         maxQuality: Int,
     ): OpenedStream {
         val enabled = sourceSettings.enabled()
-        val selected = if (source == "openhongguo") enabled.intersect(setOf("openhongguo", "sdk")) else enabled
+        val selected = when (source) {
+            "openhongguo" -> enabled.intersect(setOf("openhongguo", "sdk"))
+            "hongguo_web" -> enabled.intersect(setOf("sdk"))
+            else -> enabled
+        }
         return openStream(
             repository.http,
             repository,
@@ -75,8 +79,11 @@ private class DownloadStreamOpener(context: Context) {
             sourceOrder = sourceSettings.order(),
             enabledSources = selected,
             openHongguoLadder = {
-                if (source == "openhongguo") adapter.resolvePlayback(episodeId)
-                else adapter.resolvePlaybackBySeriesId(seriesId, episodeNumber, episodeCount)
+                when (source) {
+                    "openhongguo" -> adapter.resolvePlayback(episodeId)
+                    "hongguo" -> adapter.resolvePlaybackBySeriesId(seriesId, episodeNumber, episodeCount)
+                    else -> throw IOException("此下載來源不使用 OpenHongguo 播放")
+                }
             },
             sdkHelperLadder = { sdkHelper.resolvePlayback(episodeId, maxQuality) },
         ) { track -> track == null || CodecCapabilities.supports(track) }
