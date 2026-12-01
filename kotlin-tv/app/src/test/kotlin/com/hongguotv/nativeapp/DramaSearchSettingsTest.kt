@@ -122,6 +122,22 @@ class DramaSearchSettingsTest {
     }
 
     @Test
+    fun pendingJsModuleCannotBeSelectedAsAWorkingSearchProvider() {
+        try {
+            searchWithSelectedSource(
+                DramaSearchSource.HONGGUO_JS_PENDING,
+                appDynamic = { CatalogPage(emptyList(), false) },
+                officialWebsite = { CatalogPage(emptyList(), false) },
+                openHongguo = { CatalogPage(emptyList(), false) },
+                hongguoWebHelper = { CatalogPage(emptyList(), false) },
+            )
+            throw AssertionError("pending JS module must not be invoked")
+        } catch (expected: IllegalStateException) {
+            assertEquals(true, expected.message.orEmpty().contains("尚未接入 Android 宿主"))
+        }
+    }
+
+    @Test
     fun appModeCallsOnlyTheAppDynamicStrategyProvider() {
         var appCalls = 0
         var websiteCalls = 0
