@@ -189,6 +189,7 @@ class FeedStartupCacheTest {
         cache.save("guest", "recommend", page)
         val paths = java.util.concurrent.CopyOnWriteArrayList<String>()
         val ranges = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val detailAbis = java.util.concurrent.CopyOnWriteArrayList<String?>()
         val file = ByteArray(1024 * 1024)
         java.nio.ByteBuffer.wrap(file)
             .putInt(8)
@@ -208,6 +209,8 @@ class FeedStartupCacheTest {
                             .message("test")
                             .body("""{"code":100103,"message":"PARAM_INVALID","data":null}""".toResponseBody())
                             .build()
+                    if (req.url.encodedPath == "/novel/player/video_detail/v1/")
+                        detailAbis += req.url.queryParameter("host_abi")
                     paths += req.url.encodedPath
                     val builder =
                         Response.Builder().request(req).protocol(Protocol.HTTP_1_1).message("test")
@@ -243,6 +246,7 @@ class FeedStartupCacheTest {
                         http = transport(),
                         startupCache = cache,
                         playbackSession = testPlaybackDeviceSession(),
+                        processHostAbi = { "armeabi-v7a" },
                     )
                 try {
                     val result = backend.recommendations(1, DramaFeedState().recommendationCursor)
@@ -255,6 +259,7 @@ class FeedStartupCacheTest {
                     backend.close()
                 }
             }
+            assertEquals(listOf("armeabi-v7a"), detailAbis)
             assertEquals(1, paths.count { it == "/novel/player/video_detail/v1/" })
             assertEquals(1, paths.count { it == "/detail" })
             assertEquals(2, paths.count { it == "/novel/player/multi_video_model/preload/v1" })
