@@ -38,6 +38,7 @@ class ContentRepositoryVideoDetailTest {
         val repository = ContentRepository(
             http,
             playbackSession = PlaybackDeviceSession { DeviceRegister.Registered("333", "444") },
+            processHostAbi = { "armeabi-v7a" },
         )
 
         assertEquals(listOf(firstEpisode, secondEpisode), repository.completeEpisodeDirectory(seriesId, 2))
@@ -49,7 +50,7 @@ class ContentRepositoryVideoDetailTest {
         assertEquals("/novel/player/video_detail/v1/", request.url.encodedPath)
         assertEquals("8662", request.url.queryParameter("aid"))
         assertEquals("74532", request.url.queryParameter("version_code"))
-        assertEquals(currentProcessHostAbi(), request.url.queryParameter("host_abi"))
+        assertEquals("armeabi-v7a", request.url.queryParameter("host_abi"))
         assertEquals("7.4.5.32", request.url.queryParameter("version_name"))
         assertEquals("25053RT47C", request.url.queryParameter("device_type"))
         for (header in listOf("x-khronos", "x-medusa", "x-helios"))
