@@ -83,6 +83,23 @@ internal class OpenHongguoAdapter(context: Context) {
     private val completeDirectoryCache = linkedMapOf<Pair<String, Int>, CachedDirectory>()
     private val directoryCacheTtlNanos = 15L * 60L * 1_000_000_000L
 
+    fun suggestions(keyword: String): List<String> {
+        val normalized = keyword.trim().take(80)
+        if (normalized.isBlank()) return emptyList()
+        requireRuntime()
+        return try {
+            runBlocking(Dispatchers.IO) {
+                client.suggest(normalized)
+                    .map { it.text.ifBlank { it.keyword }.trim() }
+                    .filter(String::isNotBlank)
+                    .distinct()
+                    .take(10)
+            }
+        } catch (failure: Exception) {
+            throw IOException("openhongguo 搜索联想暂不可用", failure)
+        }
+    }
+
     fun search(keyword: String, page: Int): CatalogPage {
         require(keyword.isNotBlank() && keyword.length <= 80 && page in 1..100)
         requireRuntime()
