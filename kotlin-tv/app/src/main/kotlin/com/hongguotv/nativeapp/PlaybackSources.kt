@@ -221,6 +221,24 @@ internal class NoPlayableQualityException :
 internal class RequestedQualityUnavailableException(val quality: Int) :
     IOException("已固定 ${quality}P；当前启用的播放来源都没有可解码的 ${quality}P，未自动降清")
 
+/** Keep exact manually selected quality, otherwise use the normal best-first fallback ladder. */
+internal fun orderedPlaybackRenditions(
+    ladder: StreamLadder,
+    maxQuality: Int,
+    strictQuality: Boolean,
+    supports: (Rendition) -> Boolean,
+): List<Rendition> {
+    if (!strictQuality) return ladder.playbackOrder(maxQuality, supports)
+    val exact = ladder.renditions
+        .filter { it.quality == maxQuality && supports(it) }
+        .sortedWith(
+            compareByDescending<Rendition> { it.codec.lowercase() in setOf("h264", "avc", "avc1", "avc3") }
+                .thenByDescending { it.width ?: 0 },
+        )
+    if (exact.isEmpty()) throw RequestedQualityUnavailableException(maxQuality)
+    return exact
+}
+
 /**
  * 试播后移换集：候选集固定为前三集（绝对上限，试播兜底不无限后移），从 start 集起依次尝试，
  * 跳过「该集无电视可解码档」的确定性失败，返回首个打开成功的集内序号（0 起）与结果；全部
@@ -263,19 +281,12 @@ internal fun openStream(
     supportsTrack: (VideoTracks.Track?) -> Boolean,
 ): OpenedStream? {
     fun prepare(ladder: StreamLadder): OpenedStream? {
-        val orderedRenditions = if (strictQuality) {
-            ladder.renditions
-                .filter { it.quality == maxQuality && supportsRendition(it) }
-                .sortedWith(
-                    compareByDescending<Rendition> { it.codec.lowercase() in setOf("h264", "avc", "avc1", "avc3") }
-                        .thenByDescending { it.width ?: 0 },
-                )
-        } else {
-            ladder.playbackOrder(maxQuality, supportsRendition)
-        }
-        if (strictQuality && orderedRenditions.isEmpty()) {
-            throw RequestedQualityUnavailableException(maxQuality)
-        }
+        val orderedRenditions = orderedPlaybackRenditions(
+            ladder,
+            maxQuality,
+            strictQuality,
+            supportsRendition,
+        )
         for (rendition in orderedRenditions) {
             val video = RemoteVideo(http, rendition.toStreamInfo())
             try {
