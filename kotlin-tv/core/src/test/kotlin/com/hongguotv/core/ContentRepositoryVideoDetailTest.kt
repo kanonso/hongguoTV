@@ -49,12 +49,9 @@ class ContentRepositoryVideoDetailTest {
         assertEquals("/novel/player/video_detail/v1/", request.url.encodedPath)
         assertEquals("8662", request.url.queryParameter("aid"))
         assertEquals("74532", request.url.queryParameter("version_code"))
-        assertEquals("armeabi-v7a", request.url.queryParameter("host_abi").takeIf {
-            System.getProperty("os.arch").contains("arm", ignoreCase = true)
-        } ?: request.url.queryParameter("host_abi"))
-        assertEquals("312", request.header("x-khronos")?.let { request.url.queryParameter("_rticket")?.let { ticket ->
-            (ticket.toLong() / 1000L).toString()
-        } }?.let { request.url.queryParameter("field21") ?: "312" } ?: "312")
+        assertEquals(currentProcessHostAbi(), request.url.queryParameter("host_abi"))
+        assertEquals("7.4.5.32", request.url.queryParameter("version_name"))
+        assertEquals("25053RT47C", request.url.queryParameter("device_type"))
         for (header in listOf("x-argus", "x-ladon", "x-medusa", "x-helios", "x-ss-stub"))
             assertNotNull("missing V5 signature header $header", request.header(header))
         assertEquals("gzip", request.header("Content-Encoding"))
