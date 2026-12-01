@@ -183,7 +183,7 @@ class FeedStartupCacheTest {
     }
 
     @Test
-    fun verifiedFirstEpisodeSurvivesBackendRecreationWithoutFeedOrDetailRequest() {
+    fun verifiedFirstEpisodeSurvivesBackendRecreationWithoutRepeatingFeedOrDetailRequests() {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
         val cache = FeedStartupCache(controller.get()) { 1000L }
         cache.save("guest", "recommend", page)
@@ -223,6 +223,8 @@ class FeedStartupCacheTest {
                     } else {
                         val json =
                             when (req.url.encodedPath) {
+                                "/novel/player/video_detail/v1/" ->
+                                    """{"code":100103,"message":"PARAM_INVALID","data":null}"""
                                 "/detail" ->
                                     """<script>_ROUTER_DATA={"loaderData":{"detail_page":{"seriesDetail":{"series_id":"101","series_title":"缓存作品","episode_cnt":2,"vid_list":["10101","10102"]}}}};</script>"""
                                 "/novel/player/multi_video_model/preload/v1" ->
@@ -253,10 +255,11 @@ class FeedStartupCacheTest {
                     backend.close()
                 }
             }
+            assertEquals(1, paths.count { it == "/novel/player/video_detail/v1/" })
             assertEquals(1, paths.count { it == "/detail" })
             assertEquals(2, paths.count { it == "/novel/player/multi_video_model/preload/v1" })
             assertEquals(listOf("bytes=0-262143", "bytes=0-262143"), ranges)
-            assertEquals("unexpected startup-cache request paths: $paths", 5, paths.size)
+            assertEquals("unexpected startup-cache request paths: $paths", 6, paths.size)
         } finally {
             controller.pause().stop().destroy()
         }
