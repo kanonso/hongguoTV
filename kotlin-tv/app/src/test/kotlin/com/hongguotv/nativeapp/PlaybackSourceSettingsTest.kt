@@ -2,6 +2,7 @@
 package com.hongguotv.nativeapp
 
 import android.app.Activity
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -13,6 +14,27 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26])
 class PlaybackSourceSettingsTest {
+    @Test
+    fun sourceOrderContainsFiveRequestedProvidersAndKeepsUnhostedJsModuleDisabled() {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        try {
+            val settings = PlaybackSourceSettings(controller.get(), openHongguoAvailable = true)
+            assertEquals(
+                listOf("openhongguo", "hongguo_js", "sdk", "app", "web"),
+                settings.order(),
+            )
+            assertFalse(settings.sources.single { it.id == "hongguo_js" }.available)
+            assertFalse("hongguo_js" in settings.enabled())
+            assertFalse(settings.setEnabled("hongguo_js", true).contains("hongguo_js"))
+            assertEquals(
+                listOf("openhongguo", "hongguo_js", "sdk", "app", "web"),
+                settings.order(),
+            )
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
     @Test
     fun hongguoWebSourceOnlyBecomesAvailableAfterAValidSelfHostedEndpointIsSaved() {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
