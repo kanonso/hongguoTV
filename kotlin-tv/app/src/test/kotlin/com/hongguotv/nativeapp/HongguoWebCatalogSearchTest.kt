@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.hongguotv.nativeapp
 
-import android.app.Application
 import com.hongguotv.core.Series
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -18,7 +17,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [26])
 class HongguoWebCatalogSearchTest {
     private fun helper(server: MockWebServer): HongguoWebSdkHelper {
-        val app = RuntimeEnvironment.getApplication<Application>()
+        val app = RuntimeEnvironment.getApplication()
         val settings = HongguoWebSdkSettings(app)
         settings.save(server.url("/").toString(), "catalog-secret")
         return HongguoWebSdkHelper(settings)
