@@ -2620,7 +2620,9 @@ class MainActivity : Activity() {
                             copy.addView(text(source.title, 15f))
                             val nativeFailure = if (id == "openhongguo" && !source.available)
                                 openHongguoAdapter.runtimeFailureSummary else ""
-                            val description = source.description +
+                            val processAbi = if (id == "openhongguo")
+                                "\n目前執行 ABI：${openHongguoAdapter.processAbi}" else ""
+                            val description = source.description + processAbi +
                                 if (nativeFailure.isNotBlank()) "\nAndroid 載入診斷：$nativeFailure" else ""
                             copy.addView(text(description, 12f, if (source.available) muted else Color.rgb(208, 151, 84)))
                             row.addView(copy, lp(0, -2).apply { weight = 1f })
