@@ -1071,8 +1071,9 @@ constructor(
 
     /**
      * Read the full episode directory from the official App's signed video_detail/v1 route.
-     * The route URL, request fields, headers, signature family and V5 field21 come only from
-     * the currently verified signed strategy pack. No legacy N3urda directory endpoint is used.
+     * A verified signed strategy-pack route overrides the narrowly-scoped upstream built-in
+     * contract; an explicit signed disable is respected. The request is signed locally with
+     * the selected V5 field21. No legacy N3urda directory endpoint is used.
      */
     private fun appEpisodeDirectory(seriesId: String, expectedCount: Int): List<String> =
         RequestScope.withDeadline(System.nanoTime() + TimeUnit.SECONDS.toNanos(15)) {
