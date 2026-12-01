@@ -37,7 +37,7 @@ internal class PlaybackSourceSettings(
                 Source(
                     "hongguo_js",
                     "紅果 JS 站源模組（sfytj/hongguo v${BuildConfig.HONGGUO_JS_MODULE_VERSION}）",
-                    "上游模組提供短劇／漫劇／AI 劇／聽書與小說目錄及取流；目前模組依賴宿主 host API 與 BigInt JS 執行環境，Android TV 尚未接入相容宿主，因此暫不可啟用",
+                    "上游模組提供短劇／漫劇／AI 劇／聽書與小說目錄及取流；目前依賴 24 個宿主 API、BigInt 與 ES Module 執行環境，Android TV 尚未接入；上游亦未提供明確 LICENSE，故尚未打包或啟用",
                     false,
                     false,
                 ),
