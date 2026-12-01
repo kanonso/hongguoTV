@@ -99,6 +99,9 @@ class MainActivity : Activity() {
     private val playbackSourceSettings by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         PlaybackSourceSettings(applicationContext, openHongguoAdapter.isRuntimeAvailable, hongguoWebSdkSettings)
     }
+    private val playbackQualitySettings by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        PlaybackQualitySettings(applicationContext)
+    }
     private val dramaSearchSettings by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         DramaSearchSettings(applicationContext)
     }
