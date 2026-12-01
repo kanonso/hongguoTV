@@ -256,7 +256,7 @@ class FeedStartupCacheTest {
             assertEquals(1, paths.count { it == "/detail" })
             assertEquals(2, paths.count { it == "/novel/player/multi_video_model/preload/v1" })
             assertEquals(listOf("bytes=0-262143", "bytes=0-262143"), ranges)
-            assertEquals(5, paths.size)
+            assertEquals("unexpected startup-cache request paths: $paths", 5, paths.size)
         } finally {
             controller.pause().stop().destroy()
         }
