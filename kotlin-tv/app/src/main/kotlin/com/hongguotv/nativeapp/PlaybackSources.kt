@@ -37,6 +37,9 @@ internal fun playbackFailureSummary(problem: Throwable): String {
         return "播放设备注册失败"
     if (causes.any { it is NoPlayableQualityException })
         return "本集低档为 VVC（bytevc2）编码，电视无法解码，可尝试其他集数"
+    causes.filterIsInstance<RequestedQualityUnavailableException>().firstOrNull()?.let {
+        return it.message ?: "固定清晰度不可用"
+    }
     if (causes.any { it is EmptyPlaybackResponseException }) return "播放信息接口返回空响应"
     causes.filterIsInstance<ContentHttpException>().firstOrNull()?.let {
         return "播放信息请求失败（HTTP ${it.statusCode}）"
@@ -214,6 +217,10 @@ private class RecentSourceValidation(
 internal class NoPlayableQualityException :
     java.io.IOException("本集低档为 VVC（bytevc2）编码，电视无法解码，可尝试其他集数")
 
+/** A manually selected resolution is never silently replaced by a lower tier. */
+internal class RequestedQualityUnavailableException(val quality: Int) :
+    IOException("已固定 ${quality}P；当前启用的播放来源都没有可解码的 ${quality}P，未自动降清")
+
 /**
  * 试播后移换集：候选集固定为前三集（绝对上限，试播兜底不无限后移），从 start 集起依次尝试，
  * 跳过「该集无电视可解码档」的确定性失败，返回首个打开成功的集内序号（0 起）与结果；全部
@@ -248,14 +255,28 @@ internal fun openStream(
     initialBytes: Int = 256 * 1024,
     metadataAhead: List<String> = emptyList(),
     speculative: Boolean = false,
-    sourceOrder: List<String> = listOf("openhongguo", "sdk", "app", "web"),
+    strictQuality: Boolean = false,
+    sourceOrder: List<String> = listOf("openhongguo", "hongguo_js", "sdk", "app", "web"),
     enabledSources: Set<String> = setOf("app"),
     openHongguoLadder: (() -> StreamLadder)? = null,
     sdkHelperLadder: (() -> StreamLadder)? = null,
     supportsTrack: (VideoTracks.Track?) -> Boolean,
 ): OpenedStream? {
     fun prepare(ladder: StreamLadder): OpenedStream? {
-        for (rendition in ladder.playbackOrder(maxQuality, supportsRendition)) {
+        val orderedRenditions = if (strictQuality) {
+            ladder.renditions
+                .filter { it.quality == maxQuality && supportsRendition(it) }
+                .sortedWith(
+                    compareByDescending<Rendition> { it.codec.lowercase() in setOf("h264", "avc", "avc1", "avc3") }
+                        .thenByDescending { it.width ?: 0 },
+                )
+        } else {
+            ladder.playbackOrder(maxQuality, supportsRendition)
+        }
+        if (strictQuality && orderedRenditions.isEmpty()) {
+            throw RequestedQualityUnavailableException(maxQuality)
+        }
+        for (rendition in orderedRenditions) {
             val video = RemoteVideo(http, rendition.toStreamInfo())
             try {
                 video.prepare(initialBytes)
@@ -360,8 +381,8 @@ internal fun openStream(
         else -> null
     }
 
-    val order = (if (sourceOrder.isEmpty()) listOf("openhongguo", "sdk", "app", "web") else sourceOrder)
-        .filter { it in setOf("openhongguo", "sdk", "app", "web") }
+    val order = (if (sourceOrder.isEmpty()) listOf("openhongguo", "hongguo_js", "sdk", "app", "web") else sourceOrder)
+        .filter { it in setOf("openhongguo", "hongguo_js", "sdk", "app", "web") }
         .distinct()
     val selected = order.filter { it in enabledSources }
     val attempts = if (speculative) listOf("app").filter { it in enabledSources }
