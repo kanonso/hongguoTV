@@ -3334,8 +3334,13 @@ class MainActivity : Activity() {
                     setPadding(dp(12), dp(10), dp(8), dp(10))
                     background = TvVisual.panel(this@MainActivity)
                 }
+                val providerLabel = when (sample.source) {
+                    "openhongguo" -> "OpenHongguo"
+                    "hongguo_web" -> "hongguo-web SDK"
+                    else -> "红果"
+                }
                 header.addView(text(
-                    "${if (sample.source == "openhongguo") "OpenHongguo" else "红果"} · ${sample.seriesTitle} · 共 ${ordered.size} 集 · 完成 $complete · 下载中 $downloading · 等待 $waiting",
+                    "$providerLabel · ${sample.seriesTitle} · 共 ${ordered.size} 集 · 完成 $complete · 下载中 $downloading · 等待 $waiting",
                     14f,
                 ).apply { setTypeface(null, Typeface.BOLD) }, lp(0, -2).apply { weight = 1f })
                 val mergeableCount = ordered.count {
@@ -3632,6 +3637,7 @@ class MainActivity : Activity() {
                         val rows = openHongguoAdapter.listPlayableEpisodes(series.id)
                         Detail(series, rows.map { it.second }, episodeSource = "openhongguo")
                     }
+                    "hongguo_web" -> hongguoWebSdkHelper.detail(series)
                     "hongguo" -> {
                         val expectedCount = OpenHongguoDirectoryPolicy.expectedCountFromBadge(series.badge)
                         if (expectedCount == null) {
@@ -4481,8 +4487,8 @@ class MainActivity : Activity() {
     private fun maybePrefetch() {
         val p = player ?: return
         val data = detail ?: return
-        // Community provider episode IDs are not App IDs; skip speculative App prefetch.
-        if (data.episodeSource == "openhongguo") return
+        // External/community/helper episode IDs are not official App IDs; skip App-only prefetch.
+        if (data.episodeSource != "hongguo") return
         if (
             !foreground ||
                 !p.isPlaying ||
