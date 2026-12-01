@@ -55,8 +55,19 @@ internal class PlaybackSourceSettings(
 
     @Synchronized
     fun order(): List<String> {
-        val saved = prefs.getString("order", null).orEmpty().split(',').filter { it in sources.map(Source::id) }
-        return (saved + sources.map(Source::id)).distinct()
+        val ids = sources.map(Source::id)
+        val saved = prefs.getString("order", null).orEmpty().split(',')
+            .filter { it in ids }
+            .distinct()
+            .toMutableList()
+        // Migration: installs saved before the JS provider existed keep their relative order,
+        // but the new provider is inserted at its requested #2 position (after OpenHongguo).
+        if ("hongguo_js" !in saved) {
+            val openHongguoIndex = saved.indexOf("openhongguo")
+            val insertAt = if (openHongguoIndex >= 0) openHongguoIndex + 1 else 1.coerceAtMost(saved.size)
+            saved.add(insertAt, "hongguo_js")
+        }
+        return (saved + ids).distinct()
     }
 
     @Synchronized
