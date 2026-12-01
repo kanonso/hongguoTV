@@ -4,9 +4,17 @@ package com.hongguotv.nativeapp
 import android.content.Context
 import android.os.Build
 import android.util.Base64
+import com.hongguotv.core.CatalogPage
+import com.hongguotv.core.Detail
 import com.hongguotv.core.Rendition
+import com.hongguotv.core.Series
 import com.hongguotv.core.StreamLadder
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
 import java.io.IOException
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -204,9 +212,113 @@ internal fun buildHongguoWebSdkLadder(
     return StreamLadder(rows)
 }
 
-internal class HongguoWebSdkHelper(private val settings: HongguoWebSdkSettings) {
+internal class HongguoWebSdkHelper(
+    private val settings: HongguoWebSdkSettings,
+    private val http: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .callTimeout(30, TimeUnit.SECONDS)
+        .build(),
+) {
+    private fun endpoint() = settings.endpoint()
+        ?: throw IOException("尚未設定自託管 hongguo-web SDK helper")
+
+    private fun getJson(path: String, query: Map<String, String>): JSONObject {
+        val endpoint = endpoint()
+        val base = endpoint.baseUrl.toHttpUrlOrNull() ?: throw IOException("SDK helper 網址無效")
+        val url = base.newBuilder().apply {
+            addPathSegment("api")
+            path.split('/').filter(String::isNotBlank).forEach(::addPathSegment)
+            query.forEach { (key, value) -> addQueryParameter(key, value) }
+        }.build()
+        val request = Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+            .header("User-Agent", "HongguoTV-AndroidTV")
+            .apply {
+                if (endpoint.token.isNotBlank()) header("Authorization", "Bearer ${endpoint.token}")
+            }
+            .get()
+            .build()
+        return http.newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val message = runCatching { JSONObject(body).optString("error") }.getOrNull().orEmpty()
+                throw IOException(
+                    if (message.isNotBlank()) "hongguo-web HTTP ${response.code}：$message"
+                    else "hongguo-web HTTP ${response.code}",
+                )
+            }
+            if (body.isBlank() || body.length > 2 * 1024 * 1024) throw IOException("hongguo-web 回應為空或超過 2 MB")
+            val json = runCatching { JSONObject(body) }.getOrElse {
+                throw IOException("hongguo-web 回應不是有效 JSON", it)
+            }
+            if (json.has("error") && !json.isNull("error")) {
+                throw IOException(json.optString("error").ifBlank { "hongguo-web 請求失敗" })
+            }
+            json
+        }
+    }
+
+    /** Search the self-hosted built-in Hongguo catalogue without mixing any other provider. */
+    fun search(keyword: String, page: Int): CatalogPage {
+        val normalized = keyword.trim().take(80)
+        require(normalized.isNotBlank() && page in 1..100) { "搜尋詞或頁數無效" }
+        val json = getJson(
+            "search",
+            mapOf("source" to "hongguo", "q" to normalized, "page" to page.toString()),
+        )
+        val items = json.optJSONArray("items") ?: JSONArray()
+        val rows = (0 until items.length()).mapNotNull { index ->
+            val row = items.optJSONObject(index) ?: return@mapNotNull null
+            val id = row.optString("id").trim()
+            val title = row.optString("title").trim()
+            if (!id.matches(Regex("[0-9]{1,30}")) || title.isBlank()) return@mapNotNull null
+            val tags = row.optJSONArray("tags")?.let { values ->
+                (0 until values.length()).mapNotNull { values.optString(it).trim().takeIf(String::isNotBlank) }
+            }.orEmpty()
+            Series(
+                id = id,
+                title = title,
+                cover = row.optString("cover").trim(),
+                description = row.optString("desc").trim(),
+                badge = row.optString("remarks").trim(),
+                tags = tags.joinToString("/"),
+                source = "hongguo_web",
+            )
+        }.distinctBy { it.id }
+        return CatalogPage(rows, json.optBoolean("hasMore", false))
+    }
+
+    /** Load the complete episode list for a Hongguo-web catalogue result. */
+    fun detail(series: Series): Detail {
+        require(series.source == "hongguo_web" && series.id.matches(Regex("[0-9]{1,30}"))) {
+            "hongguo-web 劇集 ID 無效"
+        }
+        val json = getJson("detail", mapOf("source" to "hongguo", "id" to series.id))
+        val episodeRows = json.optJSONArray("episodes")
+            ?: json.optJSONArray("lines")?.optJSONObject(0)?.optJSONArray("episodes")
+            ?: JSONArray()
+        val episodes = (0 until episodeRows.length()).mapNotNull { index ->
+            val row = episodeRows.optJSONObject(index) ?: return@mapNotNull null
+            row.optString("id").trim().takeIf { it.matches(Regex("[0-9]{1,30}")) }
+        }
+        if (episodes.isEmpty()) throw IOException("hongguo-web 沒有返回可播放分集")
+        val updatedSeries = series.copy(
+            title = json.optString("title").trim().ifBlank { series.title },
+            cover = json.optString("cover").trim().ifBlank { series.cover },
+            description = json.optString("desc").trim().ifBlank { series.description },
+            badge = json.optString("remarks").trim().ifBlank { series.badge },
+            tags = json.optJSONArray("tags")?.let { values ->
+                (0 until values.length()).mapNotNull { values.optString(it).trim().takeIf(String::isNotBlank) }
+                    .joinToString("/")
+            }?.ifBlank { series.tags } ?: series.tags,
+        )
+        return Detail(updatedSeries, episodes, episodeSource = "hongguo_web")
+    }
+
     fun resolvePlayback(episodeId: String, maxQuality: Int): StreamLadder {
-        val endpoint = settings.endpoint() ?: throw IOException("尚未設定自託管 hongguo-web SDK helper")
+        val endpoint = endpoint()
         return buildHongguoWebSdkLadder(endpoint.baseUrl, endpoint.token, episodeId, maxQuality)
     }
 }
