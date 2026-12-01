@@ -43,12 +43,10 @@ class MainActivity : Activity() {
     private val openHongguoResolver by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         OpenHongguoPlaybackResolver(applicationContext)
     }
-    private val repository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        ContentRepository(
-            playbackSession = PlaybackDeviceSession.shared,
-            playbackResolver = openHongguoResolver,
-        )
-    }
+    // Keep a real JVM field named "repository" for the existing TV UI reflection tests.
+    // Initialize after Activity.attachBaseContext(), when applicationContext is available;
+    // the SDK client itself remains lazy inside OpenHongguoPlaybackResolver.
+    private lateinit var repository: ContentRepository
     private val phoneCatalog by lazy {
         PhoneControlCatalog(library, cloudAccount) { series, progress ->
             // Save while the old detail still identifies the playing episode.
@@ -631,6 +629,10 @@ class MainActivity : Activity() {
     // 启动入口：创建根容器，初始化账户、更新和媒体控制，再异步读取本机记录。
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        repository = ContentRepository(
+            playbackSession = PlaybackDeviceSession.shared,
+            playbackResolver = openHongguoResolver,
+        )
         TvStyle.load(this)
         ContentRepository.deviceStore = PreferencesPlayerDeviceStore(
             getSharedPreferences("native-player-device", MODE_PRIVATE)
