@@ -22,6 +22,7 @@ private class DownloadStreamOpener(context: Context) {
     private val sdkHelperSettings = HongguoWebSdkSettings(app)
     private val sdkHelper = HongguoWebSdkHelper(sdkHelperSettings)
     private val sourceSettings = PlaybackSourceSettings(app, adapter.isRuntimeAvailable, sdkHelperSettings)
+    private val qualitySettings = PlaybackQualitySettings(app)
     private val recentSources = PlaybackSourceCache()
 
     init {
@@ -70,6 +71,7 @@ private class DownloadStreamOpener(context: Context) {
             maxQuality,
             CodecCapabilities::supports,
             recentSources,
+            strictQuality = qualitySettings.isLocked,
             sourceOrder = sourceSettings.order(),
             enabledSources = selected,
             openHongguoLadder = {
