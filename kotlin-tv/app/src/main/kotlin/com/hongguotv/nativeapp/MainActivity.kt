@@ -1346,9 +1346,11 @@ class MainActivity : Activity() {
                     library.searches().map { it.query },
                     nav[tab],
                     { keyword ->
-                        suggestionsWithSelectedSource(dramaSearchSettings.source()) {
-                            repository.searchSuggestions(keyword)
-                        }
+                        suggestionsWithSelectedSource(
+                            dramaSearchSettings.source(),
+                            officialWebsiteSuggestions = { repository.searchSuggestions(keyword) },
+                            openHongguoSuggestions = { openHongguoAdapter.suggestions(keyword) },
+                        )
                     },
                     ::runSearch,
 
@@ -2735,7 +2737,7 @@ class MainActivity : Activity() {
                 7 -> {
                     val selectedSource = dramaSearchSettings.source()
                     content.addView(text(
-                        "找劇只會使用你選擇的一個官方來源，不會合併兩邊結果，也不會在失敗時自動切換。官網模式使用官網聯想詞；App 動態策略模式使用本機搜尋歷史。OpenHongguo 推薦目錄仍是獨立瀏覽入口。",
+                        "找劇可選官方 App 動態策略、官網搜尋或 OpenHongguo 社區 SDK；每次只查所選的一個來源，不混合也不自動切換。JS 站源模組目前只追蹤上游版本，Android 宿主尚未接入；SDK Helper 僅提供取流，不是目錄搜尋服務。",
                         14f, muted,
                     ).apply { setPadding(0, 0, 0, dp(12)) })
                     lateinit var searchSource: TextView
@@ -3438,8 +3440,8 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Use exactly one official search provider selected in Settings:
-     * the verified App dynamic strategy, or the public official website.
+     * Use exactly one selected provider: official App dynamic strategy, official website,
+     * or the independent OpenHongguo community SDK. Never merge or silently switch providers.
      */
     private fun searchBySelectedOfficialSource(query: String, requestedPage: Int): CatalogPage {
         val source = dramaSearchSettings.source()
@@ -3451,6 +3453,9 @@ class MainActivity : Activity() {
             },
             officialWebsite = {
                 repository.searchAll(query, requestedPage, ContentType.SHORT)
+            },
+            openHongguo = {
+                openHongguoAdapter.search(query, requestedPage)
             },
         )
     }
