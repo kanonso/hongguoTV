@@ -218,6 +218,7 @@ constructor(
     private val playbackSession: PlaybackDeviceSession = PlaybackDeviceSession(),
     private val sleep: (Long) -> Unit = Thread::sleep,
     private val playbackStrategy: () -> PlaybackStrategyPolicy? = { null },
+    private val processHostAbi: () -> String = { currentProcessHostAbi() },
 ) {
     // 签名时钟与应用时钟同源：测试可注入，重签后的 ts/_rticket 保持在同一时间基上。
     private val signer = Signer(clock)
@@ -1075,7 +1076,7 @@ constructor(
      */
     private fun appEpisodeDirectory(seriesId: String, expectedCount: Int): List<String> =
         RequestScope.withDeadline(System.nanoTime() + TimeUnit.SECONDS.toNanos(15)) {
-            val route = videoDetailStrategyRoute(playbackStrategy())
+            val route = videoDetailStrategyRoute(playbackStrategy(), processHostAbi())
                 ?: throw IOException("video_detail 已由簽名策略包明確停用")
             val routeUrl = route.url
                 ?: throw IOException("video_detail 策略缺少官方请求入口 URL")
