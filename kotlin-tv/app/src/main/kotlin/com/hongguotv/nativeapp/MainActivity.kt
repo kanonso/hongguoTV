@@ -2611,9 +2611,19 @@ class MainActivity : Activity() {
                             row.addView(indexLabel, lp(dp(36), -2))
                             val copy = column()
                             copy.addView(text(source.title, 15f))
-                            copy.addView(text(source.description, 12f, if (source.available) muted else Color.rgb(208, 151, 84)))
+                            val nativeFailure = if (id == "openhongguo" && !source.available)
+                                openHongguoAdapter.runtimeFailureSummary else ""
+                            val description = source.description +
+                                if (nativeFailure.isNotBlank()) "\\nAndroid 載入診斷：$nativeFailure" else ""
+                            copy.addView(text(description, 12f, if (source.available) muted else Color.rgb(208, 151, 84)))
                             row.addView(copy, lp(0, -2).apply { weight = 1f })
-                            val state = if (!source.available && id == "sdk") "未设置服务" else if (!source.available) "Android 不可用" else if (id in enabled) "已啟用" else "已停用"
+                            val state = when {
+                                !source.available && id == "sdk" -> "未設定服務"
+                                !source.available && id == "openhongguo" -> "載入失敗"
+                                !source.available -> "不可用"
+                                id in enabled -> "已啟用"
+                                else -> "已停用"
+                            }
                             row.addView(text(state, 12f, if (source.available && id in enabled) accent else muted))
                             fun sourceAction(label: String, active: Boolean, tag: String, action: () -> Unit) {
                                 val control = Button(this).apply {
