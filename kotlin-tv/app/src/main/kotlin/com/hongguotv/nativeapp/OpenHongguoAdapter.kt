@@ -40,6 +40,14 @@ internal class OpenHongguoAdapter(context: Context) {
     internal val isRuntimeAvailable: Boolean
         get() = nativeLoadFailure == null
 
+    /** Short device-visible linker diagnostic for support; never includes URLs or credentials. */
+    internal val runtimeFailureSummary: String
+        get() = nativeLoadFailure?.let { failure ->
+            (failure.javaClass.simpleName + ": " + failure.message.orEmpty())
+                .replace(Regex("[\\r\\n\\u0000]"), " ")
+                .take(160)
+        }.orEmpty()
+
     private fun requireRuntime() {
         val failure = nativeLoadFailure ?: return
         throw IOException(
