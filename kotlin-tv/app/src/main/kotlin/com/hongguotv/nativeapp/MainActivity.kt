@@ -2737,7 +2737,7 @@ class MainActivity : Activity() {
                 7 -> {
                     val selectedSource = dramaSearchSettings.source()
                     content.addView(text(
-                        "找劇可選官方 App 動態策略、官網搜尋或 OpenHongguo 社區 SDK；每次只查所選的一個來源，不混合也不自動切換。JS 站源模組目前只追蹤上游版本，Android 宿主尚未接入；SDK Helper 僅提供取流，不是目錄搜尋服務。",
+                        "找劇可選官方 App 動態策略、官網搜尋、OpenHongguo 社區 SDK，或已設定的 hongguo-web SDK Helper；每次只查所選的一個來源，不混合也不自動切換。sfytj/hongguo JS 模組仍待 Android 宿主接入。",
                         14f, muted,
                     ).apply { setPadding(0, 0, 0, dp(12)) })
                     lateinit var searchSource: TextView
@@ -3496,6 +3496,9 @@ class MainActivity : Activity() {
             openHongguo = {
                 openHongguoAdapter.search(query, requestedPage)
             },
+            hongguoWebHelper = {
+                hongguoWebSdkHelper.search(query, requestedPage)
+            },
         )
     }
 
@@ -3645,6 +3648,7 @@ class MainActivity : Activity() {
                             }
                         }
                     }
+                    "hongguo_web" -> hongguoWebSdkHelper.detail(series)
                     else -> repository.detail(series.id)
                 }
             },
@@ -4231,12 +4235,15 @@ class MainActivity : Activity() {
                             strictQuality = playbackQualitySettings.isLocked,
                             metadataAhead = data.episodes.drop(selectedIndex + 1).take(2),
                             sourceOrder = playbackSourceSettings.order(),
-                            enabledSources = if (data.episodeSource == "openhongguo")
-                                playbackSourceSettings.enabled().intersect(setOf("openhongguo", "sdk"))
-                            else playbackSourceSettings.enabled(),
+                            enabledSources = when (data.episodeSource) {
+                                "openhongguo" -> playbackSourceSettings.enabled().intersect(setOf("openhongguo", "sdk"))
+                                "hongguo_web" -> playbackSourceSettings.enabled().intersect(setOf("sdk"))
+                                else -> playbackSourceSettings.enabled()
+                            },
                             openHongguoLadder = {
                                 if (data.episodeSource == "openhongguo") openHongguoAdapter.resolvePlayback(requestedId)
-                                else openHongguoAdapter.resolvePlaybackBySeriesId(data.series.id, selectedIndex + 1, data.episodes.size)
+                                else if (data.episodeSource == "hongguo") openHongguoAdapter.resolvePlaybackBySeriesId(data.series.id, selectedIndex + 1, data.episodes.size)
+                                else throw java.io.IOException("此劇集來源不使用 OpenHongguo 播放")
                             },
                             sdkHelperLadder = { hongguoWebSdkHelper.resolvePlayback(requestedId, maxQuality) },
                         ) {
