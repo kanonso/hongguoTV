@@ -15,6 +15,22 @@ import org.robolectric.annotation.Config
 @Config(sdk = [26])
 class PlaybackSourceSettingsTest {
     @Test
+    fun legacySavedPriorityKeepsRelativeOrderAndInsertsJsModuleAtPositionTwo() {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        try {
+            controller.get().getSharedPreferences("playback-source-settings", Activity.MODE_PRIVATE)
+                .edit().putString("order", "openhongguo,sdk,app,web").commit()
+            val settings = PlaybackSourceSettings(controller.get(), openHongguoAvailable = true)
+            assertEquals(
+                listOf("openhongguo", "hongguo_js", "sdk", "app", "web"),
+                settings.order(),
+            )
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
     fun sourceOrderContainsFiveRequestedProvidersAndKeepsUnhostedJsModuleDisabled() {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
         try {
