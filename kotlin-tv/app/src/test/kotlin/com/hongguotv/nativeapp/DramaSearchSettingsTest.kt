@@ -170,10 +170,13 @@ class DramaSearchSettingsTest {
     @Test
     fun appModeDoesNotCallWebsiteAutocomplete() {
         var websiteCalls = 0
-        val suggestions = suggestionsWithSelectedSource(DramaSearchSource.APP_DYNAMIC) {
-            websiteCalls++
-            listOf("官網聯想詞")
-        }
+        val suggestions = suggestionsWithSelectedSource(
+            DramaSearchSource.APP_DYNAMIC,
+            officialWebsiteSuggestions = {
+                websiteCalls++
+                listOf("官網聯想詞")
+            },
+        )
 
         assertEquals(emptyList<String>(), suggestions)
         assertEquals(0, websiteCalls)
@@ -182,10 +185,13 @@ class DramaSearchSettingsTest {
     @Test
     fun websiteModeUsesWebsiteAutocomplete() {
         var websiteCalls = 0
-        val suggestions = suggestionsWithSelectedSource(DramaSearchSource.OFFICIAL_WEBSITE) {
-            websiteCalls++
-            listOf("官網聯想詞")
-        }
+        val suggestions = suggestionsWithSelectedSource(
+            DramaSearchSource.OFFICIAL_WEBSITE,
+            officialWebsiteSuggestions = {
+                websiteCalls++
+                listOf("官網聯想詞")
+            },
+        )
 
         assertEquals(listOf("官網聯想詞"), suggestions)
         assertEquals(1, websiteCalls)
