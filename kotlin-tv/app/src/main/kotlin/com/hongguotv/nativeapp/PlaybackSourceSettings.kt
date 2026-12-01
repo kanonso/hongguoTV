@@ -35,6 +35,13 @@ internal class PlaybackSourceSettings(
                     openHongguoAvailable,
                 ),
                 Source(
+                    "hongguo_js",
+                    "紅果 JS 站源模組（sfytj/hongguo）",
+                    "上游模組提供短劇／漫劇／AI 劇／聽書與小說目錄及取流；目前模組依賴宿主 host API 與 BigInt JS 執行環境，Android TV 尚未接入相容宿主，因此暫不可啟用",
+                    false,
+                    false,
+                ),
+                Source(
                     "sdk",
                     "hongguo-web 官方 SDK helper",
                     "連接自託管 Docker 服務；服務端執行官方 Python SDK helper、CENC 解密與 MP4 Range，需先設定伺服器網址",
