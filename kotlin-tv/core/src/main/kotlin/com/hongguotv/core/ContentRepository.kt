@@ -1075,8 +1075,8 @@ constructor(
      */
     private fun appEpisodeDirectory(seriesId: String, expectedCount: Int): List<String> =
         RequestScope.withDeadline(System.nanoTime() + TimeUnit.SECONDS.toNanos(15)) {
-            val route = strategyRoute("video_detail")
-                ?: throw IOException("当前签名策略包尚未提供 video_detail 官方入口")
+            val route = videoDetailStrategyRoute(playbackStrategy())
+                ?: throw IOException("video_detail 已由簽名策略包明確停用")
             val routeUrl = route.url
                 ?: throw IOException("video_detail 策略缺少官方请求入口 URL")
             val requiredQueryFields = setOf(
