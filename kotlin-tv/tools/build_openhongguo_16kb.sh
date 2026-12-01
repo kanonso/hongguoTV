@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 : "${OPENHONGGUO_OUT_DIR:?Set OPENHONGGUO_OUT_DIR to the output directory}"
 if [[ -z "${ANDROID_HOME:-}" ]]; then
-  PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
   LOCAL_PROPERTIES="$PROJECT_ROOT/local.properties"
   if [[ -f "$LOCAL_PROPERTIES" ]]; then
     ANDROID_HOME="$(sed -n 's/^sdk.dir=//p' "$LOCAL_PROPERTIES" | head -n 1)"
@@ -12,8 +12,22 @@ if [[ -z "${ANDROID_HOME:-}" ]]; then
 fi
 : "${ANDROID_HOME:?Set ANDROID_HOME or configure sdk.dir in kotlin-tv/local.properties}"
 
-readonly OPENHONGGUO_TAG="v0.4.1"
-readonly OPENHONGGUO_COMMIT="cac5dbc0e1150c0f93e309d8de68bb483f50f499"
+mapfile -t OPENHONGGUO_PIN < <(python3 - "$PROJECT_ROOT/UPSTREAM_COMPONENTS.json" <<'PY'
+import json, pathlib, sys
+component = json.loads(pathlib.Path(sys.argv[1]).read_text())["components"]["openhongguo"]
+print(component["releaseTag"])
+print(component["commit"])
+print(component["version"])
+PY
+)
+if [[ "${#OPENHONGGUO_PIN[@]}" -ne 3 ]]; then
+  echo "Invalid OpenHongguo pin in UPSTREAM_COMPONENTS.json" >&2
+  exit 2
+fi
+readonly OPENHONGGUO_TAG="${OPENHONGGUO_PIN[0]}"
+readonly OPENHONGGUO_COMMIT="${OPENHONGGUO_PIN[1]}"
+readonly OPENHONGGUO_VERSION="${OPENHONGGUO_PIN[2]}"
+export OPENHONGGUO_VERSION
 readonly GOMOBILE_VERSION="v0.0.0-20261011034528-197770444867"
 readonly NDK_VERSION="27.1.12297006"
 OUT_DIR="$(mkdir -p "$OPENHONGGUO_OUT_DIR" && cd "$OPENHONGGUO_OUT_DIR" && pwd)"
@@ -124,12 +138,15 @@ with tempfile.TemporaryDirectory(prefix="openhongguo-aar-") as temp:
     if actual_abis != expected_abis:
         raise SystemExit(f"unexpected AAR ABI set: {sorted(actual_abis)}")
     source_commit = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
-    copied = out / "openhongguo-0.4.1-android-16kb.aar"
+    version = os.environ.get("OPENHONGGUO_VERSION", "")
+    if not version:
+        raise SystemExit("OPENHONGGUO_VERSION is required from UPSTREAM_COMPONENTS.json")
+    copied = out / f"openhongguo-{version}-android-16kb.aar"
     shutil.copy2(aar, copied)
     digest = hashlib.sha256(copied.read_bytes()).hexdigest()
     manifest = {
         "upstream": "https://github.com/beilunyang/openhongguo",
-        "version": "v0.4.1",
+        "version": "v" + version,
         "sourceCommit": source_commit,
         "ndk": ndk.name,
         "artifact": copied.name,
