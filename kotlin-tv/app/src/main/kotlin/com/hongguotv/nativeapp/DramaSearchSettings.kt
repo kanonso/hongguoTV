@@ -29,6 +29,11 @@ internal enum class DramaSearchSource(
         "hongguo_web_helper",
         "hongguo-web 官方 SDK Helper",
         "使用已設定的自託管 hongguo-web 目錄 API 搜尋紅果短劇；詳情與取流由同一 Helper 服務提供",
+    ),
+    HONGGUO_JS_PENDING(
+        "hongguo_js_pending",
+        "紅果 JS 站源模組（待接入）",
+        "上游 sfytj/hongguo 模組已追蹤版本，但需先實作 24 個 host API、BigInt/ES Module 執行與媒體解析，目前不可用",
     );
 
     companion object {
@@ -75,6 +80,7 @@ internal fun searchWithSelectedSource(
     DramaSearchSource.OFFICIAL_WEBSITE -> officialWebsite()
     DramaSearchSource.OPENHONGGUO -> openHongguo()
     DramaSearchSource.HONGGUO_WEB_HELPER -> hongguoWebHelper()
+    DramaSearchSource.HONGGUO_JS_PENDING -> throw IllegalStateException("sfytj/hongguo JS 模組尚未接入 Android 宿主，不能用於找劇")
 }
 
 /** Suggestions are scoped to the same selected search provider; no hidden cross-provider request. */
@@ -86,5 +92,5 @@ internal fun suggestionsWithSelectedSource(
     DramaSearchSource.APP_DYNAMIC -> emptyList()
     DramaSearchSource.OFFICIAL_WEBSITE -> officialWebsiteSuggestions()
     DramaSearchSource.OPENHONGGUO -> openHongguoSuggestions()
-    DramaSearchSource.HONGGUO_WEB_HELPER -> emptyList()
+    DramaSearchSource.HONGGUO_WEB_HELPER, DramaSearchSource.HONGGUO_JS_PENDING -> emptyList()
 }
