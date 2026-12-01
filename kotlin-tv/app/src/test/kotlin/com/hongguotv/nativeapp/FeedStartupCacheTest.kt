@@ -183,12 +183,13 @@ class FeedStartupCacheTest {
     }
 
     @Test
-    fun verifiedFirstEpisodeSurvivesBackendRecreationWithoutFeedOrDetailRequest() {
+    fun verifiedFirstEpisodeSurvivesBackendRecreationWithoutRepeatingFeedOrDetailRequests() {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
         val cache = FeedStartupCache(controller.get()) { 1000L }
         cache.save("guest", "recommend", page)
         val paths = java.util.concurrent.CopyOnWriteArrayList<String>()
         val ranges = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val detailAbis = java.util.concurrent.CopyOnWriteArrayList<String?>()
         val file = ByteArray(1024 * 1024)
         java.nio.ByteBuffer.wrap(file)
             .putInt(8)
@@ -208,6 +209,8 @@ class FeedStartupCacheTest {
                             .message("test")
                             .body("""{"code":100103,"message":"PARAM_INVALID","data":null}""".toResponseBody())
                             .build()
+                    if (req.url.encodedPath == "/novel/player/video_detail/v1/")
+                        detailAbis += req.url.queryParameter("host_abi")
                     paths += req.url.encodedPath
                     val builder =
                         Response.Builder().request(req).protocol(Protocol.HTTP_1_1).message("test")
@@ -223,8 +226,10 @@ class FeedStartupCacheTest {
                     } else {
                         val json =
                             when (req.url.encodedPath) {
+                                "/novel/player/video_detail/v1/" ->
+                                    """{"code":100103,"message":"PARAM_INVALID","data":null}"""
                                 "/detail" ->
-                                    """<script>_ROUTER_DATA={"loaderData":{"detail_page":{"seriesDetail":{"series_id":"101","series_title":"缓存作品","vid_list":["10101","10102"]}}}};</script>"""
+                                    """<script>_ROUTER_DATA={"loaderData":{"detail_page":{"seriesDetail":{"series_id":"101","series_title":"缓存作品","episode_cnt":2,"vid_list":["10101","10102"]}}}};</script>"""
                                 "/novel/player/multi_video_model/preload/v1" ->
                                     """{"data":{"10101":{"video_model":{"video_list":[{"main_url":"https://example.test/video","video_meta":{"definition":"720p","codec_type":"h264","vwidth":720,"vheight":1280},"encrypt_info":{"encrypt":false}}]}}}}"""
                                 else -> error("Unexpected request")
@@ -241,6 +246,7 @@ class FeedStartupCacheTest {
                         http = transport(),
                         startupCache = cache,
                         playbackSession = testPlaybackDeviceSession(),
+                        processHostAbi = { "armeabi-v7a" },
                     )
                 try {
                     val result = backend.recommendations(1, DramaFeedState().recommendationCursor)
@@ -253,10 +259,12 @@ class FeedStartupCacheTest {
                     backend.close()
                 }
             }
+            assertEquals(listOf("armeabi-v7a"), detailAbis)
+            assertEquals(1, paths.count { it == "/novel/player/video_detail/v1/" })
             assertEquals(1, paths.count { it == "/detail" })
             assertEquals(2, paths.count { it == "/novel/player/multi_video_model/preload/v1" })
             assertEquals(listOf("bytes=0-262143", "bytes=0-262143"), ranges)
-            assertEquals(5, paths.size)
+            assertEquals("unexpected startup-cache request paths: $paths", 6, paths.size)
         } finally {
             controller.pause().stop().destroy()
         }
@@ -309,7 +317,7 @@ class FeedStartupCacheTest {
                         val json =
                             when (req.url.encodedPath) {
                                 "/detail" ->
-                                    """<script>_ROUTER_DATA={"loaderData":{"detail_page":{"seriesDetail":{"series_id":"101","series_title":"缓存作品","vid_list":["10101","10102"]}}}};</script>"""
+                                    """<script>_ROUTER_DATA={"loaderData":{"detail_page":{"seriesDetail":{"series_id":"101","series_title":"缓存作品","episode_cnt":2,"vid_list":["10101","10102"]}}}};</script>"""
                                 "/novel/player/multi_video_model/preload/v1" ->
                                     """{"data":{"10101":{"video_model":{"video_list":[{"main_url":"https://example.test/video","video_meta":{"definition":"720p","codec_type":"h264","vwidth":720,"vheight":1280},"encrypt_info":{"encrypt":false}}]}}}}"""
                                 else -> throw EmptyPlaybackResponseException("fixture-stale-hint")
@@ -357,7 +365,7 @@ class FeedStartupCacheTest {
             paths += request.url.encodedPath
             val body = when (request.url.encodedPath) {
                 "/detail" ->
-                    """<script>_ROUTER_DATA={"loaderData":{"detail_page":{"seriesDetail":{"series_id":"101","series_title":"缓存作品","vid_list":["10101","10102"]}}}};</script>"""
+                    """<script>_ROUTER_DATA={"loaderData":{"detail_page":{"seriesDetail":{"series_id":"101","series_title":"缓存作品","episode_cnt":2,"vid_list":["10101","10102"]}}}};</script>"""
                 else -> ""
             }
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1)

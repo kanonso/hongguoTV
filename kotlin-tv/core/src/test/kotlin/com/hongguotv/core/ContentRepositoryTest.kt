@@ -16,6 +16,55 @@ class ContentRepositoryTest {
     private val playbackModel =
         """{"data":{"123":{"video_model":{"video_list":[{"main_url":"https://example.test/video","video_meta":{"definition":"720p","codec_type":"h264","vwidth":720,"vheight":1280},"encrypt_info":{"encrypt":false}}]}}}}"""
 
+    private fun appSearchPolicy(): PlaybackStrategyPolicy = PlaybackStrategyPolicy(
+        revision = 2,
+        keyId = "test",
+        issuedAt = "2026-11-29T00:00:00Z",
+        expiresAt = null,
+        routes = listOf(
+            PlaybackStrategyRoute(
+                id = "app_search",
+                enabled = true,
+                order = 10,
+                auth = "app-search",
+                url = "https://api5-normal-sinfonlinea.fqnovel.com/reading/bookapi/search/tab/v",
+                values = mapOf(
+                    "aid" to "8662",
+                    "app_name" to "novelread",
+                    "version_code" to "72232",
+                    "version_name" to "7.2.2.32",
+                    "update_version_code" to "72232",
+                    "manifest_version_code" to "72232",
+                    "os" to "android",
+                    "ssmix" to "a",
+                    "channel" to "update_64",
+                    "device_platform" to "android",
+                    "device_type" to "25053RT47C",
+                    "device_brand" to "Redmi",
+                    "os_version" to "16",
+                    "os_api" to "36",
+                    "ac" to "wifi",
+                    "language" to "zh",
+                    "host_abi" to "arm64-v8a",
+                    "resolution" to "1280*2772",
+                    "dpi" to "520",
+                    "dragon_device_type" to "phone",
+                    "pv_player" to "72232",
+                    "compliance_status" to "0",
+                    "need_personal_recommend" to "1",
+                    "player_so_load" to "1",
+                    "is_android_pad_screen" to "0",
+                ),
+                body = emptyMap(),
+                headers = mapOf(
+                    "user-agent" to "com.phoenix.read/72232 (Linux; U; Android 16; zh_CN; 25053RT47C; Build/BP2A.250605.031.A3)",
+                    "accept" to "application/json",
+                ),
+                field21 = null,
+            ),
+        ),
+    )
+
     @Test
     fun previewModelCanBeHandedToAnotherRepositoryOnceWithoutDuplicatingRequest() {
         var reads = 0
@@ -986,6 +1035,7 @@ class ContentRepositoryTest {
 
     private fun repository(
         clock: () -> Long = System::currentTimeMillis,
+        playbackStrategy: () -> PlaybackStrategyPolicy? = { null },
         respond: (Request) -> String,
     ) =
         ContentRepository(
@@ -1009,6 +1059,7 @@ class ContentRepositoryTest {
                 .build(),
             clock,
             PlaybackDeviceSession { DeviceRegister.Registered("333", "444") },
+            playbackStrategy = playbackStrategy,
         )
 
     private fun rankPayload(page: Int = 1, totalPages: Int = 2) =
@@ -1211,7 +1262,7 @@ class ContentRepositoryTest {
     @Test
     fun comicSearchCarriesCursorAndKeepsTypesAndQueriesSeparate() {
         val requests = mutableListOf<Request>()
-        val repo = repository { request ->
+        val repo = repository(playbackStrategy = { appSearchPolicy() }) { request ->
             requests += request
             JSONObject()
                 .put("code", 0)
@@ -1243,7 +1294,7 @@ class ContentRepositoryTest {
         var now = 0L
         var requests = 0
         val repo =
-            repository(clock = { now }) {
+            repository(clock = { now }, playbackStrategy = { appSearchPolicy() }) {
                 requests++
                 JSONObject()
                     .put("code", 0)
@@ -1305,13 +1356,12 @@ class ContentRepositoryTest {
     @Test
     fun comicSearchRequestsAndSelectsOnlyComicTab() {
         var requests = 0
-        val repo = repository { request ->
+        val repo = repository(playbackStrategy = { appSearchPolicy() }) { request ->
             requests++
             assertNotNull(request.header("x-gorgon"))
-            assertEquals(
-                VendorConstants.device["device_id"],
-                request.url.queryParameter("device_id"),
-            )
+            assertNotNull(request.header("x-medusa"))
+            assertNotNull(request.header("x-helios"))
+            assertEquals("333", request.url.queryParameter("device_id"))
             assertEquals("19", request.url.queryParameter("tab_type"))
             assertEquals(if (requests == 1) "0" else "20", request.url.queryParameter("offset"))
             assertEquals("修仙", request.url.queryParameter("query"))
@@ -1327,7 +1377,7 @@ class ContentRepositoryTest {
     @Test
     fun emptyComicSearchDoesNotFallBackToShortResults() {
         var requests = 0
-        val repo = repository {
+        val repo = repository(playbackStrategy = { appSearchPolicy() }) {
             requests++
             """{"code":0,"search_tabs":[{"tab_type":19,"data":[],"has_more":false}]}"""
         }
@@ -1338,18 +1388,20 @@ class ContentRepositoryTest {
     @Test
     fun missingComicTabDoesNotFallBackToShortResults() {
         var requests = 0
-        val repo = repository {
+        val repo = repository(playbackStrategy = { appSearchPolicy() }) {
             requests++
             """{"code":0,"search_tabs":[{"tab_type":11,"data":[]}]}"""
         }
         assertThrows(IOException::class.java) { repo.search("修仙", 1, ContentType.COMIC) }
-        assertEquals(1, requests)
+        // App returned the wrong tab; the public fallback is queried but its short-drama rows
+        // are rejected because this request is explicitly for motion comics.
+        assertEquals(2, requests)
     }
 
     @Test
     fun shortSearchKeepsWebsiteFallback() {
         val paths = mutableListOf<String>()
-        val repo = repository { request ->
+        val repo = repository(playbackStrategy = { appSearchPolicy() }) { request ->
             paths += request.url.encodedPath
             if (paths.size == 1) throw IOException("offline")
             """{"searchList":[{"series_id":"456","series_name":"测试短剧"}]}"""

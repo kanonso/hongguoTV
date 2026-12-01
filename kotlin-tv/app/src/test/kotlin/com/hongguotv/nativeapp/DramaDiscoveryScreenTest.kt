@@ -147,6 +147,8 @@ class DramaDiscoveryScreenTest {
                         .build()
                 ),
             )
+            // This fixture serves the official website endpoint only; select it explicitly now that TV search providers are exclusive.
+            DramaSearchSettings(activity).select(DramaSearchSource.OFFICIAL_WEBSITE)
             set(activity, "foreground", true)
             MainActivity::class
                 .java

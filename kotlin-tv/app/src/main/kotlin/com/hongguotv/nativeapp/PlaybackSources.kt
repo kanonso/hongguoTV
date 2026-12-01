@@ -10,6 +10,7 @@ import com.hongguotv.core.PlaybackDiagnosticException
 import com.hongguotv.core.PlaybackSourceException
 import com.hongguotv.core.PreparedSlot
 import com.hongguotv.core.RemoteVideo
+import com.hongguotv.core.RemoteVideoRangeException
 import com.hongguotv.core.Rendition
 import com.hongguotv.core.RequestScope
 import com.hongguotv.core.StreamLadder
@@ -36,6 +37,9 @@ internal fun playbackFailureSummary(problem: Throwable): String {
         return "播放设备注册失败"
     if (causes.any { it is NoPlayableQualityException })
         return "本集低档为 VVC（bytevc2）编码，电视无法解码，可尝试其他集数"
+    causes.filterIsInstance<RequestedQualityUnavailableException>().firstOrNull()?.let {
+        return it.message ?: "固定清晰度不可用"
+    }
     if (causes.any { it is EmptyPlaybackResponseException }) return "播放信息接口返回空响应"
     causes.filterIsInstance<ContentHttpException>().firstOrNull()?.let {
         return "播放信息请求失败（HTTP ${it.statusCode}）"
@@ -213,6 +217,28 @@ private class RecentSourceValidation(
 internal class NoPlayableQualityException :
     java.io.IOException("本集低档为 VVC（bytevc2）编码，电视无法解码，可尝试其他集数")
 
+/** A manually selected resolution is never silently replaced by a lower tier. */
+internal class RequestedQualityUnavailableException(val quality: Int) :
+    IOException("已固定 ${quality}P；当前启用的播放来源都没有可解码的 ${quality}P，未自动降清")
+
+/** Keep exact manually selected quality, otherwise use the normal best-first fallback ladder. */
+internal fun orderedPlaybackRenditions(
+    ladder: StreamLadder,
+    maxQuality: Int,
+    strictQuality: Boolean,
+    supports: (Rendition) -> Boolean,
+): List<Rendition> {
+    if (!strictQuality) return ladder.playbackOrder(maxQuality, supports)
+    val exact = ladder.renditions
+        .filter { it.quality == maxQuality && supports(it) }
+        .sortedWith(
+            compareByDescending<Rendition> { it.codec.lowercase() in setOf("h264", "avc", "avc1", "avc3") }
+                .thenByDescending { it.width ?: 0 },
+        )
+    if (exact.isEmpty()) throw RequestedQualityUnavailableException(maxQuality)
+    return exact
+}
+
 /**
  * 试播后移换集：候选集固定为前三集（绝对上限，试播兜底不无限后移），从 start 集起依次尝试，
  * 跳过「该集无电视可解码档」的确定性失败，返回首个打开成功的集内序号（0 起）与结果；全部
@@ -247,10 +273,21 @@ internal fun openStream(
     initialBytes: Int = 256 * 1024,
     metadataAhead: List<String> = emptyList(),
     speculative: Boolean = false,
+    strictQuality: Boolean = false,
+    sourceOrder: List<String> = listOf("openhongguo", "hongguo_js", "sdk", "app", "web"),
+    enabledSources: Set<String> = setOf("app"),
+    openHongguoLadder: (() -> StreamLadder)? = null,
+    sdkHelperLadder: (() -> StreamLadder)? = null,
     supportsTrack: (VideoTracks.Track?) -> Boolean,
 ): OpenedStream? {
     fun prepare(ladder: StreamLadder): OpenedStream? {
-        for (rendition in ladder.playbackOrder(maxQuality, supportsRendition)) {
+        val orderedRenditions = orderedPlaybackRenditions(
+            ladder,
+            maxQuality,
+            strictQuality,
+            supportsRendition,
+        )
+        for (rendition in orderedRenditions) {
             val video = RemoteVideo(http, rendition.toStreamInfo())
             try {
                 video.prepare(initialBytes)
@@ -266,6 +303,13 @@ internal fun openStream(
                     "Skipped ${rendition.quality}P ${rendition.codec}: coded ${track?.width}x${track?.height} beyond decoder capability",
                 )
                 video.close()
+            } catch (error: RemoteVideoRangeException) {
+                video.close()
+                if (rendition.source == "sdk" && error.statusCode == 415) {
+                    Log.i("HongguoTV", "SDK helper tier ${rendition.quality}P is unsupported; trying a lower rendition")
+                    continue
+                }
+                throw error
             } catch (error: Exception) {
                 video.close()
                 throw error
@@ -275,48 +319,106 @@ internal fun openStream(
         return null
     }
 
-    var validation: RecentSourceValidation? = null
-    val prepareDeadline = RequestScope.deadlineAtMost(Long.MAX_VALUE)
-    val ladder = try {
-        repository.streamLadderWithCompatibility(id, metadataAhead, speculative) {
-            val cached = recentSources.find(id, maxQuality)
-            if (cached != null) {
-                val deadline = minOf(prepareDeadline, System.nanoTime() + TimeUnit.SECONDS.toNanos(2))
-                try {
-                    validation = RecentSourceValidation(id, cached, deadline, http.dispatcher.executorService) {
-                        prepare(StreamLadder(listOf(cached)))
+    fun openAppSource(): OpenedStream {
+        var validation: RecentSourceValidation? = null
+        val prepareDeadline = RequestScope.deadlineAtMost(Long.MAX_VALUE)
+        val ladder = try {
+            repository.streamLadderWithCompatibility(id, metadataAhead, speculative) {
+                val cached = recentSources.find(id, maxQuality)
+                if (cached != null) {
+                    val deadline = minOf(prepareDeadline, System.nanoTime() + TimeUnit.SECONDS.toNanos(2))
+                    try {
+                        validation = RecentSourceValidation(id, cached, deadline, http.dispatcher.executorService) {
+                            prepare(StreamLadder(listOf(cached)))
+                        }
+                    } catch (_: RejectedExecutionException) {
+                        // The playback transport may already be closing.
                     }
-                } catch (_: RejectedExecutionException) {
-                    // The playback transport may already be closing.
                 }
             }
-        }
-    } catch (problem: IOException) {
-        RequestScope.ensureActive()
-        if (problem is PlaybackSourceException) recentSources.forget(id)
-        val modelsEmpty = problem is EmptyPlaybackResponseException && problem.allPlaybackModelsEmpty
-        val backupTimedOut = problem.isPlaybackTimeout() &&
-            problem.suppressed.any { it is EmptyPlaybackResponseException }
-        if (speculative || (!modelsEmpty && !backupTimedOut)) throw problem
-        val pending = validation ?: throw problem
-        if (recentSources.find(id, maxQuality) !== pending.rendition) throw problem
-        val recovered = pending.take()
-        if (recovered == null) {
-            recentSources.forget(id, pending.rendition)
-            problem.addSuppressed(PlaybackDiagnosticException("recent-source=unavailable"))
+        } catch (problem: IOException) {
+            RequestScope.ensureActive()
+            if (problem is PlaybackSourceException) recentSources.forget(id)
+            val modelsEmpty = problem is EmptyPlaybackResponseException && problem.allPlaybackModelsEmpty
+            val backupTimedOut = problem.isPlaybackTimeout() &&
+                problem.suppressed.any { it is EmptyPlaybackResponseException }
+            if (!speculative && (modelsEmpty || backupTimedOut)) {
+                val pending = validation
+                if (pending != null && recentSources.find(id, maxQuality) === pending.rendition) {
+                    val recovered = pending.take()
+                    if (recovered != null && recentSources.find(id, maxQuality) === pending.rendition) {
+                        Log.i("HongguoTV", "Opened recently verified playback source")
+                        return recovered
+                    }
+                    recovered?.close()
+                    recentSources.forget(id, pending.rendition)
+                    problem.addSuppressed(PlaybackDiagnosticException("recent-source=unavailable"))
+                }
+            }
             throw problem
+        } finally {
+            validation?.close()
         }
-        if (recentSources.find(id, maxQuality) !== pending.rendition) {
-            recovered.close()
-            throw problem
-        }
-        Log.i("HongguoTV", "Opened recently verified playback source")
-        return recovered
-    } finally {
-        validation?.close()
+        return prepare(ladder)?.also { opened ->
+            opened.rendition?.let { recentSources.remember(id, it, maxQuality) }
+        } ?: throw IOException("官方 App 没有返回电视可播放的清晰度")
     }
-    return prepare(ladder)?.also { opened ->
-        opened.rendition?.let { recentSources.remember(id, it, maxQuality) }
+
+    fun openExternalSource(source: String): OpenedStream? = when (source) {
+        "openhongguo" -> {
+            val provider = openHongguoLadder
+            if (provider == null) {
+                Log.i("HongguoTV", "Skipping openhongguo playback source; no adapter supplied")
+                null
+            } else {
+                Log.i("HongguoTV", "Trying openhongguo Android SDK playback source")
+                prepare(provider.invoke())
+            }
+        }
+        "sdk" -> {
+            val provider = sdkHelperLadder
+            if (provider == null) {
+                Log.i("HongguoTV", "Skipping hongguo-web SDK helper; no server endpoint configured")
+                null
+            } else {
+                Log.i("HongguoTV", "Trying self-hosted hongguo-web official SDK playback endpoint")
+                prepare(provider.invoke())
+            }
+        }
+        "web" -> {
+            Log.i("HongguoTV", "Trying official public full MP4 playback fallback")
+            prepare(StreamLadder(listOf(repository.publicWebsiteMp4Fallback(id))))
+        }
+        else -> null
+    }
+
+    val order = (if (sourceOrder.isEmpty()) listOf("openhongguo", "hongguo_js", "sdk", "app", "web") else sourceOrder)
+        .filter { it in setOf("openhongguo", "hongguo_js", "sdk", "app", "web") }
+        .distinct()
+    val selected = order.filter { it in enabledSources }
+    val attempts = if (speculative) listOf("app").filter { it in enabledSources }
+        else selected
+    var lastFailure: Exception? = null
+
+    for (source in attempts) {
+        RequestScope.ensureActive()
+        try {
+            val opened = if (source == "app") openAppSource() else openExternalSource(source)
+            if (opened != null) return opened
+        } catch (failure: Exception) {
+            RequestScope.ensureActive()
+            if (failure is InterruptedException || failure is InterruptedIOException && failure.message == "播放请求已取消")
+                throw failure
+            lastFailure?.addSuppressed(failure)
+            if (lastFailure == null) lastFailure = failure
+            Log.i(
+                "HongguoTV",
+                "Playback source '$source' failed (${failure.javaClass.simpleName}); trying next enabled source",
+            )
+        }
+    }
+    throw (lastFailure ?: IOException("没有启用可用的播放来源")).apply {
+        addSuppressed(PlaybackDiagnosticException("source-order=${attempts.joinToString(",")}"))
     }
 }
 

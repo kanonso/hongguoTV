@@ -18,10 +18,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version: "1.26.0"
+          cache: false
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
           packages: platform-tools
       - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.1.12297006'
+      - name: Build and verify OpenHongguo 16KB AAR before APK builds
+        run: ./kotlin-tv/gradlew -p kotlin-tv :app:buildOpenHongguo16kb --console=plain
       - name: Unit tests, Android lint, and installable development APK
         run: |
           for legacy in true false; do

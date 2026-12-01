@@ -14,6 +14,12 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 
+/** HTTP status from a media Range request; exposed so the source ladder can retry codec 415s. */
+class RemoteVideoRangeException(
+    val statusCode: Int,
+    val retryable: Boolean,
+) : IOException("视频服务器不支持分段读取（HTTP $statusCode）")
+
 /** One playback stream. No listening socket or local HTTP service. */
 class RemoteVideo(private val http: OkHttpClient, info: StreamInfo) : Closeable {
     @Volatile var info = info
@@ -48,20 +54,18 @@ class RemoteVideo(private val http: OkHttpClient, info: StreamInfo) : Closeable 
     @Volatile private lateinit var prepared: MediaCrypto.Prepared
     @Volatile private var prefix = byteArrayOf()
 
-    private class RangeHttpFailure(code: Int, val retryable: Boolean) :
-        IOException("视频服务器不支持分段读取（HTTP $code）")
-
     private fun newCall(url: String, start: Long, end: Long): Call {
         if (closed) throw IOException("播放请求已取消")
         require(start >= 0 && end >= start && end - start < 8 * 1024 * 1024)
-        val request =
+        val requestBuilder =
             Request.Builder()
                 .url(url)
                 .header("User-Agent", VendorConstants.VIDEO_UA)
                 .header("Referer", "https://novel.snssdk.com/")
                 .header("Range", "bytes=$start-$end")
                 .header("Accept-Encoding", "identity")
-                .build()
+        info.authorization?.takeIf { it.isNotBlank() }?.let { requestBuilder.header("Authorization", it) }
+        val request = requestBuilder.build()
         val call = http.newCall(request)
         synchronized(calls) {
             if (closed) throw IOException("播放请求已取消")
@@ -73,7 +77,7 @@ class RemoteVideo(private val http: OkHttpClient, info: StreamInfo) : Closeable 
     private fun rangeSize(response: Response, start: Long, end: Long, expectedTotal: Long): Pair<Int, Long> {
         if (response.code != 206) {
             val retryable = response.code in 500..599 && response.header("Retry-After").isNullOrBlank()
-            throw RangeHttpFailure(response.code, retryable)
+            throw RemoteVideoRangeException(response.code, retryable)
         }
         val match =
             Regex("bytes (\\d+)-(\\d+)/(\\d+)")
@@ -136,7 +140,7 @@ class RemoteVideo(private val http: OkHttpClient, info: StreamInfo) : Closeable 
 
     private fun <T> tryBackup(failedUrl: String, failure: IOException, open: (String) -> T): T {
         val retryable = when (failure) {
-            is RangeHttpFailure -> failure.retryable
+            is RemoteVideoRangeException -> failure.retryable
             is SocketTimeoutException -> true
             is InterruptedIOException -> failure.message == "timeout" || failure.message == "deadline reached"
             else -> false

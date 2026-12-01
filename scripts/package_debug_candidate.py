@@ -6,6 +6,8 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,10 +35,54 @@ def sha256(path):
             digest.update(chunk)
     return digest.hexdigest()
 
+def verify_openhongguo_16kb(apk, readelf, zipalign):
+    with zipfile.ZipFile(apk) as archive:
+        native = sorted(
+            name for name in archive.namelist()
+            if name.startswith("lib/") and name.endswith(".so")
+        )
+        if not any(name.endswith("/libgojni.so") for name in native):
+            raise SystemExit(f"OpenHongguo libgojni.so is missing from {apk.name}")
+        if not native:
+            raise SystemExit(f"No native shared libraries were packaged in {apk.name}")
+        results = {}
+        with tempfile.TemporaryDirectory(prefix="hongguotv-apk-elf-") as temp:
+            for name in native:
+                target = Path(temp) / (name.split("/")[1] + "_" + Path(name).name)
+                target.write_bytes(archive.read(name))
+                output = run(str(readelf), "-lW", str(target))
+                loads = []
+                for line in output.splitlines():
+                    fields = line.split()
+                    if fields and fields[0] == "LOAD":
+                        try:
+                            loads.append(int(fields[-1], 16))
+                        except (ValueError, IndexError):
+                            raise SystemExit(f"Cannot parse PT_LOAD alignment in {apk.name}:{name}")
+                if not loads:
+                    raise SystemExit(f"No PT_LOAD segments in {apk.name}:{name}")
+                bad = [value for value in loads if value < 0x4000]
+                if bad:
+                    rendered = ", ".join(hex(value) for value in bad)
+                    raise SystemExit(f"{apk.name}:{name} is not 16KB aligned: {rendered}")
+                abi = name.split("/")[1]
+                results[name] = [hex(value) for value in loads]
+        # Check the ZIP alignment of stored native libraries, not only ELF p_align.
+        run(str(zipalign), "-c", "-P", "16", "4", str(apk))
+        return results
+
 
 def main():
     android_home = Path(os.environ["ANDROID_HOME"])
     build_tools = android_home / "build-tools/36.0.0"
+    ndk = Path(os.environ.get("ANDROID_NDK_HOME", str(android_home / "ndk/27.1.12297006")))
+    readelf_candidates = sorted((ndk / "toolchains/llvm/prebuilt").glob("*/bin/llvm-readelf"))
+    if not readelf_candidates:
+        raise SystemExit(f"Cannot locate llvm-readelf under pinned NDK: {ndk}")
+    readelf = readelf_candidates[0]
+    zipalign = build_tools / "zipalign"
+    if not zipalign.is_file():
+        raise SystemExit(f"Cannot locate zipalign: {zipalign}")
     aapt = build_tools / "aapt"
     apksigner = build_tools / "apksigner"
     gradle = (APP / "build.gradle.kts").read_text()
@@ -91,6 +137,8 @@ def main():
         if len(certs) != 1 or certs[0].lower() == RELEASE_CERTIFICATE:
             raise SystemExit(f"Debug APK signer is absent or unexpectedly matches production: {apk_name}")
 
+        native_alignment = verify_openhongguo_16kb(source, readelf, zipalign)
+
         target_name = f"hongguotv-{version}-debug-{label}.apk"
         target = output / target_name
         shutil.copy2(source, target)
@@ -103,6 +151,7 @@ def main():
             "versionName": built_version,
             "minSdk": min_sdk,
             "abiFilters": [item["value"] for item in filters],
+            "openHongguoLoadAlignments": native_alignment,
             "signing": "ephemeral Android debug certificate",
         })
 
@@ -116,6 +165,8 @@ def main():
         "isProductionRelease": False,
         "canUpdateProductionApp": False,
         "installAlongsideProductionApp": True,
+        "openHongguoNativeAlignmentMinimum": "0x4000",
+        "openHongguoNativeAlignmentNdk": "27.1.12297006",
         "artifacts": artifacts,
     }
     manifest_path = output / "debug-candidate.json"
@@ -133,7 +184,7 @@ def main():
         "- Application ID: com.hongguotv.nativeapp.debug\n"
         "- Signer: ephemeral Android debug certificate (not the production key)\n"
         "- Production update: disabled by package-name separation; this is not a Release\n"
-        "- All four APK outputs were checked for package ID, version, minSdk, ABI filters, and APK signature.\n\n"
+        "- All four APK outputs were checked for package ID, version, minSdk, ABI filters, APK signature, and OpenHongguo 16KB ELF PT_LOAD alignment.\n\n"
         "## APKs\n\n"
         + "".join(f"- {item['name']} — {item['size']} bytes, SHA-256 {item['sha256']}\n"
                   for item in artifacts)
