@@ -32,6 +32,49 @@ class DramaSearchSettingsTest {
     }
 
     @Test
+    fun canSelectAndPersistOpenHongguoSearchMode() {
+        val context = RuntimeEnvironment.getApplication()
+        val settings = DramaSearchSettings(context)
+
+        settings.select(DramaSearchSource.OPENHONGGUO)
+        assertEquals(DramaSearchSource.OPENHONGGUO, DramaSearchSettings(context).source())
+    }
+
+    @Test
+    fun openHongguoModeCallsOnlyCommunitySdkSearch() {
+        var appCalls = 0
+        var websiteCalls = 0
+        var communityCalls = 0
+
+        searchWithSelectedSource(
+            DramaSearchSource.OPENHONGGUO,
+            appDynamic = { appCalls++; CatalogPage(emptyList(), false) },
+            officialWebsite = { websiteCalls++; CatalogPage(emptyList(), false) },
+            openHongguo = { communityCalls++; CatalogPage(emptyList(), false) },
+        )
+
+        assertEquals(0, appCalls)
+        assertEquals(0, websiteCalls)
+        assertEquals(1, communityCalls)
+    }
+
+    @Test
+    fun openHongguoModeUsesCommunitySuggestionsOnly() {
+        var websiteCalls = 0
+        var communityCalls = 0
+
+        val suggestions = suggestionsWithSelectedSource(
+            DramaSearchSource.OPENHONGGUO,
+            officialWebsiteSuggestions = { websiteCalls++; listOf("官網") },
+            openHongguoSuggestions = { communityCalls++; listOf("社區") },
+        )
+
+        assertEquals(listOf("社區"), suggestions)
+        assertEquals(0, websiteCalls)
+        assertEquals(1, communityCalls)
+    }
+
+    @Test
     fun appModeCallsOnlyTheAppDynamicStrategyProvider() {
         var appCalls = 0
         var websiteCalls = 0
