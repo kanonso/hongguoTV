@@ -28,7 +28,7 @@ jobs:
             ./kotlin-tv/gradlew -p kotlin-tv :core:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug -PlegacyAudio="$legacy" --console=plain
           done
           python3 kotlin-tv/tools/verify_audio_packages.py debug
-          # Check the non-legacy universal APK, which includes the SDK's arm64 libgojni.so.
+          # Check the non-legacy universal APK, including the SDK's ARM32 and ARM64 libgojni.so variants.
           shopt -s nullglob
           apks=(kotlin-tv/app/build/platform/outputs/apk/debug/*universal*.apk)
           test "${#apks[@]}" -gt 0
