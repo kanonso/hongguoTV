@@ -15,6 +15,7 @@ import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -228,7 +229,7 @@ internal class HongguoWebSdkHelper(
         val base = endpoint.baseUrl.toHttpUrlOrNull() ?: throw IOException("SDK helper 網址無效")
         val url = base.newBuilder().apply {
             addPathSegment("api")
-            path.split('/').filter(String::isNotBlank).forEach(::addPathSegment)
+            path.split('/').filter(String::isNotBlank).forEach { segment -> addPathSegment(segment) }
             query.forEach { (key, value) -> addQueryParameter(key, value) }
         }.build()
         val request = Request.Builder()
@@ -241,7 +242,19 @@ internal class HongguoWebSdkHelper(
             .get()
             .build()
         return http.newCall(request).execute().use { response ->
-            val body = response.body?.string().orEmpty()
+            val body = response.body?.byteStream()?.use { input ->
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(16 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    if (output.size() + count > 2 * 1024 * 1024) {
+                        throw IOException("hongguo-web 回應超過 2 MB")
+                    }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray().toString(Charsets.UTF_8)
+            }.orEmpty()
             if (!response.isSuccessful) {
                 val message = runCatching { JSONObject(body).optString("error") }.getOrNull().orEmpty()
                 throw IOException(
@@ -249,7 +262,7 @@ internal class HongguoWebSdkHelper(
                     else "hongguo-web HTTP ${response.code}",
                 )
             }
-            if (body.isBlank() || body.length > 2 * 1024 * 1024) throw IOException("hongguo-web 回應為空或超過 2 MB")
+            if (body.isBlank()) throw IOException("hongguo-web 回應為空")
             val json = runCatching { JSONObject(body) }.getOrElse {
                 throw IOException("hongguo-web 回應不是有效 JSON", it)
             }
