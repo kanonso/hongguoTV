@@ -1,0 +1,75 @@
+name: Check and propose upstream source updates
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: upstream-component-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'kanonso/hongguoTV'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Check latest OpenHongguo release and Hongguo JS module commit
+        id: sync
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/sync_upstream_components.py | tee upstream-sync.log
+          if grep -q '^UPSTREAM_UPDATED$' upstream-sync.log; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Prepare upstream update branch
+        if: steps.sync.outputs.changed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C automation/upstream-components
+          git add kotlin-tv/UPSTREAM_COMPONENTS.json
+          git commit -m "chore(upstream): refresh pinned provider versions"
+          git push --force origin automation/upstream-components
+
+      - name: Open or refresh upstream update pull request
+        if: steps.sync.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="chore(upstream): refresh OpenHongguo and Hongguo JS module pins"
+          body="$(cat <<'EOF'
+          Automated upstream version check detected a newer dependency.
+
+          - OpenHongguo Android AAR will be rebuilt from the pinned release source with 16 KB ELF alignment.
+          - sfytj/hongguo JS module revision is recorded for review. Its module still requires an Android-compatible host API and JS runtime before it can be enabled as a live provider.
+          - The PR CI must pass and the resulting Debug APK must be tested on Android TV before any signed candidate is promoted.
+          - This automation does not publish or replace a stable Release, does not change the release signing key, and does not merge its own PR.
+
+          Please inspect the upstream changelogs and the exact source commits before merging.
+          EOF
+          )"
+          existing="$(gh pr list --base main --head automation/upstream-components --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$existing" ]; then
+            gh pr edit "$existing" --title "$title" --body "$body"
+          else
+            gh pr create --base main --head automation/upstream-components --title "$title" --body "$body"
+          fi
+
+      - name: Report no upstream changes
+        if: steps.sync.outputs.changed != 'true'
+        run: echo "Both pinned upstream projects are already current."
