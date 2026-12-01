@@ -2851,10 +2851,14 @@ class MainActivity : Activity() {
         // Some Android TV firmware images omit DocumentsUI entirely. Check before
         // launching to avoid Android's generic "no app can perform this action" toast.
         // Downloads remain usable in app-private storage when no export picker exists.
-        if (picker.resolveActivity(packageManager) == null) {
+        val pickerHandlers = packageManager.queryIntentActivities(
+            picker,
+            android.content.pm.PackageManager.MATCH_DEFAULT_ONLY,
+        )
+        if (pickerHandlers.none { it.activityInfo?.enabled == true && it.activityInfo?.exported == true }) {
             tvTools.info(
                 "此電視不支援選擇外部資料夾",
-                "此裝置沒有可用的系統資料夾選擇器。下載仍會保存於 hongguoTV 應用程式私有空間，並可在「下載管理」中播放及管理；外部 USB 匯出功能暫不可用。",
+                "此裝置沒有已啟用的系統文件選擇器（DocumentsUI）。下載仍會保存於 hongguoTV 應用程式私有空間，不需要額外的檔案／媒體權限，並可在「下載管理」中播放及管理；目前只無法匯出到 USB／外部資料夾。",
                 root,
             )
             return
