@@ -75,6 +75,53 @@ class DramaSearchSettingsTest {
     }
 
     @Test
+    fun canSelectAndPersistSelfHostedSdkHelperSearchMode() {
+        val context = RuntimeEnvironment.getApplication()
+        val settings = DramaSearchSettings(context)
+
+        settings.select(DramaSearchSource.HONGGUO_WEB_HELPER)
+
+        assertEquals(DramaSearchSource.HONGGUO_WEB_HELPER, DramaSearchSettings(context).source())
+    }
+
+    @Test
+    fun helperModeCallsOnlyTheSelfHostedCatalogueProvider() {
+        var appCalls = 0
+        var websiteCalls = 0
+        var communityCalls = 0
+        var helperCalls = 0
+
+        searchWithSelectedSource(
+            DramaSearchSource.HONGGUO_WEB_HELPER,
+            appDynamic = { appCalls++; CatalogPage(emptyList(), false) },
+            officialWebsite = { websiteCalls++; CatalogPage(emptyList(), false) },
+            openHongguo = { communityCalls++; CatalogPage(emptyList(), false) },
+            hongguoWebHelper = { helperCalls++; CatalogPage(emptyList(), false) },
+        )
+
+        assertEquals(0, appCalls)
+        assertEquals(0, websiteCalls)
+        assertEquals(0, communityCalls)
+        assertEquals(1, helperCalls)
+    }
+
+    @Test
+    fun helperModeDoesNotRequestSuggestionsFromOtherProviders() {
+        var websiteCalls = 0
+        var communityCalls = 0
+
+        val suggestions = suggestionsWithSelectedSource(
+            DramaSearchSource.HONGGUO_WEB_HELPER,
+            officialWebsiteSuggestions = { websiteCalls++; listOf("官網") },
+            openHongguoSuggestions = { communityCalls++; listOf("社區") },
+        )
+
+        assertEquals(emptyList<String>(), suggestions)
+        assertEquals(0, websiteCalls)
+        assertEquals(0, communityCalls)
+    }
+
+    @Test
     fun appModeCallsOnlyTheAppDynamicStrategyProvider() {
         var appCalls = 0
         var websiteCalls = 0
