@@ -80,6 +80,26 @@ class EpisodeDirectoryTest {
         ),
     )
 
+    private fun disabledVideoDetailPolicy(): PlaybackStrategyPolicy = PlaybackStrategyPolicy(
+        revision = 3,
+        keyId = "test",
+        issuedAt = "2026-11-30T00:00:00Z",
+        expiresAt = null,
+        routes = listOf(
+            PlaybackStrategyRoute(
+                id = "video_detail",
+                enabled = false,
+                order = 10,
+                auth = "v5",
+                url = null,
+                values = emptyMap(),
+                body = emptyMap(),
+                headers = emptyMap(),
+                field21 = null,
+            ),
+        ),
+    )
+
     private fun repository(
         requests: MutableList<Request>,
         page: String = web(),
@@ -109,7 +129,7 @@ class EpisodeDirectoryTest {
     @Test
     fun completeNumericWebsiteDirectoryIsUsedOnlyAsPublicFallback() {
         val requests = mutableListOf<Request>()
-        val detail = repository(requests, page = web(ids)).detail(seriesId)
+        val detail = repository(requests, page = web(ids), strategy = disabledVideoDetailPolicy()).detail(seriesId)
         assertEquals(ids, detail.episodes)
         assertEquals("目录测试", detail.series.title)
         assertEquals("https://example.test/cover.jpg", detail.series.cover)
@@ -135,10 +155,10 @@ class EpisodeDirectoryTest {
     }
 
     @Test
-    fun missingSignedVideoDetailRouteDoesNotCallLegacyDirectoryApi() {
+    fun explicitlyDisabledVideoDetailDoesNotCallOfficialDirectoryApi() {
         val requests = mutableListOf<Request>()
         try {
-            repository(requests, page = web()).detail(seriesId)
+            repository(requests, page = web(), strategy = disabledVideoDetailPolicy()).detail(seriesId)
             fail("A preview-only website directory must not be accepted as complete")
         } catch (failure: IOException) {
             assertTrue(failure.message.orEmpty().contains("video_detail"))
@@ -151,10 +171,10 @@ class EpisodeDirectoryTest {
     fun truncatedNumericWebsitePreviewIsRejected() {
         val requests = mutableListOf<Request>()
         try {
-            repository(requests, page = web(listOf("1001", "1002"))).detail(seriesId)
+            repository(requests, page = web(listOf("1001", "1002")), strategy = disabledVideoDetailPolicy()).detail(seriesId)
             fail("A truncated directory must not be shown as complete")
         } catch (_: IOException) {
-            // Expected: no signed App route exists in this test.
+            // Expected: the signed policy explicitly disables the built-in App route.
         }
         assertEquals(listOf("/detail"), requests.map { it.url.encodedPath })
     }
@@ -191,13 +211,13 @@ class EpisodeDirectoryTest {
     }
 
     @Test
-    fun noDirectoryApiIsCalledWhenWebsiteHasOnlyObfuscatedPreviewIds() {
+    fun explicitDisablePreventsDirectoryApiWhenWebsiteHasOnlyObfuscatedPreviewIds() {
         val requests = mutableListOf<Request>()
         try {
-            repository(requests, page = web()).detail(seriesId)
+            repository(requests, page = web(), strategy = disabledVideoDetailPolicy()).detail(seriesId)
             fail("Obfuscated previews must not be treated as playable episode IDs")
         } catch (_: IOException) {
-            // Expected while a signed video_detail strategy route is not installed.
+            // Expected because this test explicitly disables the built-in video_detail route.
         }
         assertTrue(requests.none { it.url.encodedPath == "/reading/bookapi/directory/all_items/v/" })
         assertTrue(requests.none { it.url.encodedPath == "/novel/player/video_detail/v1/" })
