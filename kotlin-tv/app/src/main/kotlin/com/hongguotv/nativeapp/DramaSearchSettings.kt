@@ -24,6 +24,11 @@ internal enum class DramaSearchSource(
         "openhongguo",
         "openhongguo 社區 SDK",
         "使用本機 Apache-2.0 Android SDK 的匿名設備搜尋，不與官方 App／官網結果混合",
+    ),
+    HONGGUO_WEB_HELPER(
+        "hongguo_web_helper",
+        "hongguo-web 官方 SDK Helper",
+        "使用已設定的自託管 hongguo-web 目錄 API 搜尋紅果短劇；詳情與取流由同一 Helper 服務提供",
     );
 
     companion object {
@@ -64,10 +69,12 @@ internal fun searchWithSelectedSource(
     appDynamic: () -> CatalogPage,
     officialWebsite: () -> CatalogPage,
     openHongguo: () -> CatalogPage = { throw IllegalStateException("openhongguo 搜尋未設定") },
+    hongguoWebHelper: () -> CatalogPage = { throw IllegalStateException("hongguo-web SDK Helper 搜尋未設定") },
 ): CatalogPage = when (source) {
     DramaSearchSource.APP_DYNAMIC -> appDynamic()
     DramaSearchSource.OFFICIAL_WEBSITE -> officialWebsite()
     DramaSearchSource.OPENHONGGUO -> openHongguo()
+    DramaSearchSource.HONGGUO_WEB_HELPER -> hongguoWebHelper()
 }
 
 /** Suggestions are scoped to the same selected search provider; no hidden cross-provider request. */
@@ -79,4 +86,5 @@ internal fun suggestionsWithSelectedSource(
     DramaSearchSource.APP_DYNAMIC -> emptyList()
     DramaSearchSource.OFFICIAL_WEBSITE -> officialWebsiteSuggestions()
     DramaSearchSource.OPENHONGGUO -> openHongguoSuggestions()
+    DramaSearchSource.HONGGUO_WEB_HELPER -> emptyList()
 }
