@@ -29,14 +29,14 @@ internal class PlaybackSourceSettings(
             return listOf(
                 Source(
                     "openhongguo",
-                    "openhongguo 社區 SDK（固定版 0.4.1 Android AAR）",
+                    "openhongguo 社區 SDK（固定版 ${BuildConfig.OPENHONGGUO_VERSION} Android AAR）",
                     "使用獨立匿名設備檔案；按原始 seriesId 查詢，只接受同系列、集數完整連續的目錄，不做模糊 ID 映射",
                     openHongguoAvailable,
                     openHongguoAvailable,
                 ),
                 Source(
                     "hongguo_js",
-                    "紅果 JS 站源模組（sfytj/hongguo）",
+                    "紅果 JS 站源模組（sfytj/hongguo v${BuildConfig.HONGGUO_JS_MODULE_VERSION}）",
                     "上游模組提供短劇／漫劇／AI 劇／聽書與小說目錄及取流；目前模組依賴宿主 host API 與 BigInt JS 執行環境，Android TV 尚未接入相容宿主，因此暫不可啟用",
                     false,
                     false,
