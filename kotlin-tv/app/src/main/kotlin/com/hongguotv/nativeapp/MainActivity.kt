@@ -2911,35 +2911,68 @@ class MainActivity : Activity() {
     }
 
     private fun playDownloadedMediaSource(title: String, setSource: (androidx.media3.exoplayer.ExoPlayer) -> Unit) {
-        sleepTimer.cancel()
-        homePlayback = true
-        phonePlayback = false
-        directPlayback = false
-        releasePlayer()
-        screen = "player"
-        playbackReady = false
-        pausedForLifecycle = false
-        waitingForFirstFrame = false
-        playError = false
-        root.removeAllViews()
-        root.setBackgroundColor(Color.BLACK)
-        val view = PlayerView(this).apply {
-            useController = true
-            controllerAutoShow = true
-            controllerShowTimeoutMs = 5000
-            resizeMode = frameResizeMode()
-            setKeepContentOnPlayerReset(true)
-            setShutterBackgroundColor(Color.BLACK)
+        try {
+            sleepTimer.cancel()
+            homePlayback = true
+            phonePlayback = false
+            directPlayback = false
+            releasePlayer()
+            screen = "player"
+            playbackReady = false
+            pausedForLifecycle = false
+            waitingForFirstFrame = false
+            playError = false
+            requestedAutoplay = true
+            root.removeAllViews()
+            root.setBackgroundColor(Color.BLACK)
+            val view = PlayerView(this).apply {
+                useController = true
+                controllerAutoShow = true
+                controllerShowTimeoutMs = 5000
+                resizeMode = frameResizeMode()
+                setKeepContentOnPlayerReset(true)
+                setShutterBackgroundColor(Color.BLACK)
+            }
+            playerView = view
+            root.addView(view, FrameLayout.LayoutParams(-1, -1))
+            val instance = ensurePlayer()
+            view.player = instance
+            val listener = object : Player.Listener {
+                override fun onPlaybackStateChanged(state: Int) {
+                    if (player !== instance || screen != "player") return
+                    playbackReady = state == Player.STATE_READY
+                    if (state == Player.STATE_ENDED) {
+                        playbackText.text = "已下载影片播放完毕"
+                        showHud()
+                    }
+                }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    if (player !== instance || screen != "player") return
+                    playbackReady = false
+                    requestedAutoplay = false
+                    instance.pause()
+                    android.util.Log.e("HongguoTV", "Downloaded media playback failed", error)
+                    tvTools.info("本机播放失败", playbackFailureSummary(error), root)
+                }
+            }
+            instance.addListener(listener)
+            playerListener = listener
+            setSource(instance)
+            instance.prepare()
+            instance.playWhenReady = true
+            syncMediaSession()
+            Toast.makeText(this, "本机播放：$title", Toast.LENGTH_SHORT).show()
+        } catch (failure: Exception) {
+            android.util.Log.e("HongguoTV", "Unable to start in-app downloaded playback", failure)
+            runCatching { releasePlayer() }
+            screen = "catalog"
+            tvTools.info(
+                "本机播放启动失败",
+                playbackFailureSummary(failure),
+                root,
+            )
         }
-        playerView = view
-        root.addView(view, FrameLayout.LayoutParams(-1, -1))
-        val instance = ensurePlayer()
-        view.player = instance
-        setSource(instance)
-        instance.prepare()
-        instance.playWhenReady = true
-        playbackReady = true
-        Toast.makeText(this, "本机播放：$title", Toast.LENGTH_SHORT).show()
     }
 
     private fun showDownloadRangeDialog(data: Detail, anchor: View? = null) {
@@ -3388,7 +3421,12 @@ class MainActivity : Activity() {
                             action("取消", "download-action:${task.id}:cancel") { downloadManager.cancel(task.id) }
                         }
                         TvDownloadStatus.COMPLETED -> {
-                            action("本机连续播放", "download-action:${task.id}:play") { playDownloadedTask(task) }
+                            action("本机连续播放", "download-action:${task.id}:play") {
+                                // Dismiss the download-management modal before replacing the Activity root
+                                // with the in-app PlayerView. Otherwise playback is left behind the dialog.
+                                if (::dialog.isInitialized && dialog.isShowing) dialog.dismiss()
+                                playDownloadedTask(task)
+                            }
                             action("删除文件", "download-action:${task.id}:delete") {
                                 downloadManager.remove(task.id, deleteFile = true) { failure ->
                                     if (failure != null) main.post {
