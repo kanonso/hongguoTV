@@ -96,7 +96,7 @@ test -s "$AAR"
 
 # Inspect every prebuilt native library before Gradle may consume the AAR.
 python3 - "$AAR" "$OUT_DIR" "$ANDROID_NDK_HOME" "$SOURCE_DIR" <<'PY'
-import hashlib, json, pathlib, shutil, subprocess, sys, tempfile, zipfile
+import hashlib, json, os, pathlib, shutil, subprocess, sys, tempfile, zipfile
 aar = pathlib.Path(sys.argv[1])
 out = pathlib.Path(sys.argv[2])
 ndk = pathlib.Path(sys.argv[3])
