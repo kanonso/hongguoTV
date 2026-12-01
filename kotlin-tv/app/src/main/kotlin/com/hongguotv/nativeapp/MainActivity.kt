@@ -2755,7 +2755,7 @@ class MainActivity : Activity() {
                                 if (next == DramaSearchSource.HONGGUO_JS_PENDING) {
                                     tvTools.info(
                                         "紅果 JS 站源模組尚未接入",
-                                        "已追蹤 sfytj/hongguo 上游版本，但該模組需要宿主提供 fetch／加密／快取／HTML 解析／媒體解析等 24 個 host API，以及 BigInt 與 ES Module 執行環境。Android TV 尚未完成這些相容介面，因此目前不能啟用找劇或取流；上游更新仍會被檢查並列入更新 PR。",
+                                        "已追蹤 sfytj/hongguo 上游版本，但該模組需要宿主提供 fetch／加密／快取／HTML 解析／媒體解析等 24 個 host API，以及 BigInt 與 ES Module 執行環境。Android TV 尚未完成這些相容介面；上游亦未提供明確 LICENSE，因此目前尚未將原始碼打包或啟用找劇／取流。上游更新仍會被檢查並列入更新 PR。",
                                         searchSource,
                                     )
                                     return@choose
