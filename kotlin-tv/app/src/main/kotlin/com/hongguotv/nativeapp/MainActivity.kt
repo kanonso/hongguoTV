@@ -2721,7 +2721,7 @@ class MainActivity : Activity() {
                     }
                 }
                 6 -> {
-                    content.addView(text("下載續傳暫存仍放在應用私有空間；完成的 MP4 會複製到你選擇的資料夾。HLS 離線快取仍由應用管理。", 14f, muted).apply {
+                    content.addView(text("下載續傳暫存與預設 MP4 都放在 hongguoTV 應用私有空間，不需要額外的「檔案與媒體」廣泛權限；只有匯出到 USB／外部資料夾時才需要系統資料夾選擇器。此 Sony TV 若沒有選擇器，仍可在 App 內下載、本機連續播放與刪除。HLS 離線快取由 App 管理。", 14f, muted).apply {
                         setPadding(0, 0, 0, dp(12))
                     })
                     setting("選擇 MP4 下載位置") { chooseDownloadDirectory() }
@@ -2752,6 +2752,18 @@ class MainActivity : Activity() {
                             anchor = searchSource,
                             onChoice = { choice ->
                                 val next = options.getOrNull(choice) ?: DramaSearchSource.APP_DYNAMIC
+                                if (next == DramaSearchSource.HONGGUO_WEB_HELPER && !hongguoWebSdkSettings.isConfigured) {
+                                    showHongguoWebSdkSettings(searchSource) {
+                                        if (hongguoWebSdkSettings.isConfigured) {
+                                            dramaSearchSettings.select(next)
+                                            searchSource.text = "目前找劇方式 · ${next.title}"
+                                            sourceDescription.text = next.description
+                                            tabState.remove(7)
+                                            Toast.makeText(this, "已設定並切換為${next.title}", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                    return@choose
+                                }
                                 dramaSearchSettings.select(next)
                                 searchSource.text = "目前找劇方式 · ${next.title}"
                                 sourceDescription.text = next.description
