@@ -1,3 +1,4 @@
+import groovy.json.JsonSlurper
 import java.util.Properties
 
 plugins {
@@ -8,16 +9,29 @@ plugins {
 val legacyAudio = providers.gradleProperty("legacyAudio").map { it.toBooleanStrict() }.getOrElse(false)
 if (!legacyAudio) layout.buildDirectory.set(file("build/platform"))
 
-// OpenHongguo v0.4.1 is rebuilt from pinned source with 16KB PT_LOAD alignment.
+// Upstream versions are pinned in one reviewed lockfile; the scheduled updater opens a PR on change.
+@Suppress("UNCHECKED_CAST")
+val upstreamComponents = JsonSlurper().parse(rootProject.file("UPSTREAM_COMPONENTS.json")) as Map<String, Any?>
+@Suppress("UNCHECKED_CAST")
+val pinnedComponents = upstreamComponents["components"] as Map<String, Any?>
+@Suppress("UNCHECKED_CAST")
+val openHongguo = pinnedComponents["openhongguo"] as Map<String, Any?>
+@Suppress("UNCHECKED_CAST")
+val hongguoJsModule = pinnedComponents["hongguoJsModule"] as Map<String, Any?>
+val openHongguoVersion = openHongguo["version"] as String
+val openHongguoCommit = openHongguo["commit"] as String
+val hongguoJsModuleVersion = hongguoJsModule["version"] as String
+val openHongguoAarName = "openhongguo-$openHongguoVersion-android-16kb.aar"
+
 // Keep the generated AAR in the root build directory so both audio variants share it.
 val openHongguoOutputDirectory = rootProject.layout.buildDirectory.dir("openhongguo-16kb")
-val openHongguoAar = openHongguoOutputDirectory.map { it.file("openhongguo-0.4.1-android-16kb.aar") }
+val openHongguoAar = openHongguoOutputDirectory.map { it.file(openHongguoAarName) }
 val buildOpenHongguo16kb = tasks.register<Exec>("buildOpenHongguo16kb") {
     group = "build setup"
     description = "Builds and verifies the pinned OpenHongguo Android SDK with 16KB ELF alignment."
     val script = rootProject.file("tools/build_openhongguo_16kb.sh")
     inputs.file(script)
-    inputs.property("openHongguoSourceCommit", "cac5dbc0e1150c0f93e309d8de68bb483f50f499")
+    inputs.property("openHongguoSourceCommit", openHongguoCommit)
     inputs.property("gomobileVersion", "v0.0.0-20261011034528-197770444867")
     inputs.property("androidNdkVersion", "27.1.12297006")
     outputs.file(openHongguoAar)
@@ -53,6 +67,8 @@ android {
         minSdk = 21
         if (!legacyAudio) minSdk = 23
         buildConfigField("boolean", "LEGACY_AUDIO", legacyAudio.toString())
+        buildConfigField("String", "OPENHONGGUO_VERSION", "\"$openHongguoVersion\"")
+        buildConfigField("String", "HONGGUO_JS_MODULE_VERSION", "\"$hongguoJsModuleVersion\"")
         targetSdk = 36
         versionCode = System.getenv("HONGGUOTV_VERSION_CODE")?.toInt() ?: 43
         versionName = System.getenv("HONGGUOTV_VERSION_NAME") ?: "0.16.22"
@@ -123,7 +139,7 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    // Official Apache-2.0 Android SDK rebuilt from v0.4.1 source with 16KB ELF alignment.
+    // Official Apache-2.0 Android SDK rebuilt from the pinned source with 16KB ELF alignment.
     implementation(openHongguoAarDependency)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
     // Ed25519 verification for project-signed source-policy envelopes on Android API 21+.
