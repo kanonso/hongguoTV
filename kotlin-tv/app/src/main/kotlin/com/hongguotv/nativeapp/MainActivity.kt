@@ -48,14 +48,15 @@ class MainActivity : Activity() {
     private val playbackStrategyPack by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         PlaybackStrategyPackManager(applicationContext)
     }
+    private val processHostAbi: () -> String = {
+        val processIs64Bit = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && android.os.Process.is64Bit()
+        val processAbis = if (processIs64Bit) Build.SUPPORTED_64_BIT_ABIS else Build.SUPPORTED_32_BIT_ABIS
+        currentProcessHostAbi(processAbis.firstOrNull() ?: System.getProperty("os.arch").orEmpty())
+    }
     private val repository = ContentRepository(
         playbackSession = PlaybackDeviceSession.shared,
         playbackStrategy = { playbackStrategyPack.policy() },
-        processHostAbi = {
-            val processIs64Bit = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && android.os.Process.is64Bit()
-            val processAbis = if (processIs64Bit) Build.SUPPORTED_64_BIT_ABIS else Build.SUPPORTED_32_BIT_ABIS
-            currentProcessHostAbi(processAbis.firstOrNull() ?: System.getProperty("os.arch").orEmpty())
-        },
+        processHostAbi = processHostAbi,
     )
     private var strategyCheckRunning = false
     private val strategyPackCheckRunnable = object : Runnable {
@@ -1219,6 +1220,7 @@ class MainActivity : Activity() {
                         account = cloudAccount.recommendationCredentials(),
                         startupCache = cloudAccount.recommendationStartupCache(),
                         recentSources = recentPlaybackSources,
+                        processHostAbi = processHostAbi,
                     ),
                     Media3TrialPlayback(this, library.playbackSpeed, library.frameMode) { library.videoDecoderMode },
                     autoPreview = library.homeAutoplay,
