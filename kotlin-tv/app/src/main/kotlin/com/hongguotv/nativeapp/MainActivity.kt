@@ -206,6 +206,7 @@ class MainActivity : Activity() {
                 if (library.maxQuality != quality || softwareQualityLimitedEpisode != null) {
                     softwareQualityLimitedEpisode = null
                     library.maxQuality = quality
+                    playbackQualitySettings.isLocked = true
                     playEpisode(episodeIndex, currentPosition(), player?.playWhenReady ?: requestedAutoplay)
                 }
             }
@@ -2559,6 +2560,10 @@ class MainActivity : Activity() {
                     rotationButton = setting("画面旋转  ·  ${library.videoRotation}°") { showRotationPicker(rotationButton) }
                     lateinit var decoder: TextView
                     decoder = setting("解码方式  ·  ${library.videoDecoderMode.label}") { showVideoDecoderPicker(decoder, false) }
+                    toggle("手動指定清晰度時鎖定（不可用時才嘗試下一來源）", playbackQualitySettings.isLocked) {
+                        playbackQualitySettings.isLocked = it
+                        if (it) softwareQualityLimitedEpisode = null
+                    }
                     toggle("常驻播放进度", library.alwaysShowProgress) { library.alwaysShowProgress = it }
                     toggle("自动连播", library.autoNext) { library.autoNext = it }
                     toggle("跨季自动连播（需开启自动连播）", library.seasonAutoplay) { library.seasonAutoplay = it }
@@ -3961,8 +3966,9 @@ class MainActivity : Activity() {
         val requestedId = data.episodes[selectedIndex]
         if (screen != "player" || softwareQualityLimitedEpisode != requestedId) softwareQualityLimitedEpisode = null
         val requestedQuality = library.maxQuality
-        val maxQuality = if (softwareQualityLimitedEpisode == null) requestedQuality
-            else minOf(requestedQuality, SoftwareVideoFallback.QUALITY_LIMIT)
+        val maxQuality = if (!playbackQualitySettings.isLocked && softwareQualityLimitedEpisode != null)
+            minOf(requestedQuality, SoftwareVideoFallback.QUALITY_LIMIT)
+        else requestedQuality
         val prepareKey = "$requestedId:$maxQuality"
         // Retain a nearly completed prefetch while keeping most of the foreground deadline available.
         val pending =
@@ -4178,6 +4184,7 @@ class MainActivity : Activity() {
                             maxQuality,
                             CodecCapabilities::supports,
                             recentPlaybackSources,
+                            strictQuality = playbackQualitySettings.isLocked,
                             metadataAhead = data.episodes.drop(selectedIndex + 1).take(2),
                             sourceOrder = playbackSourceSettings.order(),
                             enabledSources = if (data.episodeSource == "openhongguo")
@@ -4474,6 +4481,7 @@ class MainActivity : Activity() {
                                     initialBytes = 32 * 1024,
                                     metadataAhead = metadataAhead,
                                     speculative = true,
+                                    strictQuality = playbackQualitySettings.isLocked,
                                     sourceOrder = playbackSourceSettings.order(),
                                     enabledSources = playbackSourceSettings.enabled(),
                                 ) {
@@ -4775,7 +4783,9 @@ class MainActivity : Activity() {
     }
 
     private fun lowerSoftwareVideoQuality(p: ExoPlayer) {
-        if (player !== p || !p.isPlaying || attemptedQuality <= SoftwareVideoFallback.QUALITY_LIMIT) return
+        if (playbackQualitySettings.isLocked || player !== p || !p.isPlaying ||
+            attemptedQuality <= SoftwareVideoFallback.QUALITY_LIMIT
+        ) return
         val id = p.currentMediaItem?.mediaId ?: return
         val ticket = generation
         main.post {
@@ -5216,7 +5226,8 @@ class MainActivity : Activity() {
         // The device claimed support it doesn't have (MediaCodecList over-reporting): learn the
         // runtime verdict and retry one tier lower automatically instead of surfacing the panel.
         if (
-            !noPlayableQuality &&
+            !playbackQualitySettings.isLocked &&
+                !noPlayableQuality &&
                 problem is PlaybackException &&
                 problem.errorCode in
                     PlaybackException.ERROR_CODE_DECODER_INIT_FAILED..PlaybackException
@@ -5796,6 +5807,7 @@ class MainActivity : Activity() {
             val changed = library.maxQuality != target || (inPlayer && softwareQualityLimitedEpisode != null)
             if (inPlayer) softwareQualityLimitedEpisode = null
             library.maxQuality = target
+            playbackQualitySettings.isLocked = true
             if (anchor.tag != "playback-settings")
                 anchor.text = (if (inPlayer) "清晰度 " else "默认清晰度  ·  ") + "${target}P"
             if (inPlayer && changed)
