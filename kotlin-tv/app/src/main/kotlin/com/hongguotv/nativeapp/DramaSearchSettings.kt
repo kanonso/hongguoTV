@@ -4,7 +4,7 @@ package com.hongguotv.nativeapp
 import android.content.Context
 import com.hongguotv.core.CatalogPage
 
-/** The two supported official search routes. Search never silently merges or swaps providers. */
+/** Explicitly selectable catalogue providers. Search never silently merges or swaps providers. */
 internal enum class DramaSearchSource(
     val id: String,
     val title: String,
@@ -19,6 +19,11 @@ internal enum class DramaSearchSource(
         "official_website",
         "官網搜尋",
         "直接查詢官網公開搜尋 API，不呼叫官方 App 搜尋入口",
+    ),
+    OPENHONGGUO(
+        "openhongguo",
+        "openhongguo 社區 SDK",
+        "使用本機 Apache-2.0 Android SDK 的匿名設備搜尋，不與官方 App／官網結果混合",
     );
 
     companion object {
@@ -58,16 +63,20 @@ internal fun searchWithSelectedSource(
     source: DramaSearchSource,
     appDynamic: () -> CatalogPage,
     officialWebsite: () -> CatalogPage,
+    openHongguo: () -> CatalogPage = { throw IllegalStateException("openhongguo 搜尋未設定") },
 ): CatalogPage = when (source) {
     DramaSearchSource.APP_DYNAMIC -> appDynamic()
     DramaSearchSource.OFFICIAL_WEBSITE -> officialWebsite()
+    DramaSearchSource.OPENHONGGUO -> openHongguo()
 }
 
-/** Website autocomplete is available only in website mode; App mode stays on local history. */
+/** Suggestions are scoped to the same selected search provider; no hidden cross-provider request. */
 internal fun suggestionsWithSelectedSource(
     source: DramaSearchSource,
     officialWebsiteSuggestions: () -> List<String>,
+    openHongguoSuggestions: () -> List<String> = { emptyList() },
 ): List<String> = when (source) {
     DramaSearchSource.APP_DYNAMIC -> emptyList()
     DramaSearchSource.OFFICIAL_WEBSITE -> officialWebsiteSuggestions()
+    DramaSearchSource.OPENHONGGUO -> openHongguoSuggestions()
 }
