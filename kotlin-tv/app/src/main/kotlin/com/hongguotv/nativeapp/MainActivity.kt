@@ -3454,7 +3454,7 @@ class MainActivity : Activity() {
                             action("本机连续播放", "download-action:${task.id}:play") {
                                 // Dismiss the download-management modal before replacing the Activity root
                                 // with the in-app PlayerView. Otherwise playback is left behind the dialog.
-                                if (::dialog.isInitialized && dialog.isShowing) dialog.dismiss()
+                                if (dialog.isShowing) dialog.dismiss()
                                 playDownloadedTask(task)
                             }
                             action("删除文件", "download-action:${task.id}:delete") {
